@@ -19,7 +19,7 @@ deterministic.
 
 ### Optional Claude layer
 
-With `ANTHROPIC_API_KEY` set (and `anthropic` installed), the same command adds a
+With `ANTHROPIC_API_KEY` (or `SPENDGUARD_ANTHROPIC_API_KEY`) set (and `anthropic` installed), the same command adds a
 Claude pass on top of the finished plans (default `claude-opus-5-5`, adaptive
 thinking, structured JSON output, prompt caching, server-side refusal fallback):
 

@@ -12,7 +12,7 @@ text and looks at creatives, and every model answer is checked before use:
   output, so the run never fails because of the model.
 
 It switches on only when the `anthropic` package is installed and credentials
-are present (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN), or when forced with
+are present (ANTHROPIC_API_KEY, SPENDGUARD_ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN), or when forced with
 `--llm on`. Without them the agent runs exactly as before, with zero calls.
 """
 from __future__ import annotations
@@ -84,12 +84,16 @@ class LLM:
             except ImportError:
                 self.enabled, self.reason = False, "anthropic package not installed"
                 return
-            has_creds = bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+            # SPENDGUARD_ANTHROPIC_API_KEY is an alias for hosts (such as Claude Code
+            # cloud sessions) that strip ANTHROPIC_API_KEY from the process environment.
+            alias_key = os.environ.get("SPENDGUARD_ANTHROPIC_API_KEY")
+            has_creds = bool(alias_key or os.environ.get("ANTHROPIC_API_KEY")
+                             or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
             if not has_creds and mode != "on":
                 self.enabled, self.reason = False, "no ANTHROPIC_API_KEY in the environment"
                 return
             import anthropic
-            self.client = anthropic.Anthropic()
+            self.client = anthropic.Anthropic(api_key=alias_key) if alias_key else anthropic.Anthropic()
         self.enabled = True
         self.reason = f"enabled ({self.model}, effort {self.effort})"
 

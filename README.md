@@ -19,7 +19,7 @@ python3 code/evaluation/main.py --samples   # evaluator -> code/evaluation/evalu
 | Worked sample plans matched (allocations and unallocated budget) | 37 / 37 |
 | Model calls / cost (submitted run) | 0 / $0.00 (deterministic tools and planner) |
 
-An optional Claude layer switches on when `ANTHROPIC_API_KEY` is set: it rewrites
+An optional Claude layer switches on when `ANTHROPIC_API_KEY` (or `SPENDGUARD_ANTHROPIC_API_KEY`) is set: it rewrites
 rationales, drafts copy for proposed tests, checks creative frames against placement
 rules and judges plan quality in the evaluator. Its answers are locked to the computed
 numbers and never change an allocation. See [`code/README.md`](code/README.md#optional-claude-layer).

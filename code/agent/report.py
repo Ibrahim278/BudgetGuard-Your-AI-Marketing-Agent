@@ -1,0 +1,449 @@
+"""Builds the output.csv row (JSON columns + rationale) for one request."""
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from .analysis import (add_days, analyze_comparison, best_segment, breakdown_notes, days_between, fmt_date,
+                       ms_to_ts, reference_review, scope_label, sentences)
+from .metrics import _r2
+from .planner import Candidate, Planner
+from .tools import DataStore, Tools, Trace
+
+TEST_WORDS = re.compile(r"\b(test|experiment|follow-up|edit|opening|timestamp|comparison|idea|revise|"
+                        r"sentence|draft creative|new creative|cut)\b", re.I)
+
+
+def _money(x: float | None) -> str:
+    if x is None:
+        return "n/a"
+    return f"${x:,.0f}" if abs(x - round(x)) < 1e-9 else f"${x:,.2f}"
+
+
+def _num(x: float | None) -> Any:
+    if x is None:
+        return None
+    x = round(float(x), 2)
+    return int(x) if x.is_integer() else x
+
+
+def _event_words(event: str) -> str:
+    return event.replace("_", " ")
+
+
+def _metric_words(metric: str) -> str:
+    w = metric.replace("_", " ")
+    return w[0].upper() + w[1:]
+
+
+class PlanBuilder:
+    def __init__(self, store: DataStore, req: dict):
+        self.req = req
+        self.trace = Trace(req["case_id"])
+        self.t = Tools(store, self.trace, req["as_of"])
+        self.p = Planner(self.t, req)
+        self.op = req["secondary_operator"]
+        self.limit = float(req["secondary_limit_pct"])
+        self.refs: list[dict] = []
+        self._ref_ids: set[str] = set()
+
+    def ref(self, source_id: str | None, detail: str) -> None:
+        if source_id and source_id not in self._ref_ids:
+            self._ref_ids.add(source_id)
+            self.refs.append({"source_id": source_id, "detail": detail})
+
+    # ------------------------------------------------------------------
+    def build(self) -> dict[str, Any]:
+        req = self.req
+        g = self.p.gather()
+        cands: list[Candidate] = g["candidates"]
+        allocs, remaining = self.p.allocate(cands)
+        remaining = round(self.p.budget - sum(a["amount"] for a in allocs), 2)
+        self.scopes = g["scopes"]
+        self.cands = cands
+        self.allocs = allocs
+        self.remaining = remaining
+        self.brief = g["brief"]
+
+        self.ref(req["case_id"], self._case_detail())
+        if self.brief:
+            self.ref(self.brief["file"], f"{self.brief['brand']} brief: {self.brief['primary_metric']}")
+
+        metrics = self._decision_metrics()
+        comparisons, creative = self._comparisons_and_creative()
+        self._allocation_refs()
+        rationale = self._rationale(comparisons)
+        allocations_json = [{"ad_variant_id": a["candidate"].ad_id, "scope": {"scope_id": a["candidate"].scope_id},
+                             "allocation_usd": _num(a["amount"])} for a in allocs]
+        row = {
+            "case_id": req["case_id"],
+            "allocations_json": allocations_json,
+            "unallocated_budget_usd": _num(remaining),
+            "decision_metrics_json": metrics,
+            "creative_recommendations_json": creative,
+            "comparisons_json": comparisons,
+            "evidence_refs_json": self.refs,
+            "rationale": rationale,
+        }
+        self.trace.log("final_plan", {"budget": self.p.budget}, [a["ad_variant_id"] for a in allocations_json],
+                       note=f"unallocated {remaining}")
+        return {"row": row, "trace": self._trace_dict()}
+
+    # ------------------------------------------------------------------
+    def _case_detail(self) -> str:
+        r = self.req
+        obj = {"cost_per_outcome": "Lower cost per", "max_confirmed_outcomes": "Maximize confirmed",
+               "net_value": "Maximize net value from"}.get(r["objective"], r["objective"])
+        return (f"{obj} {_event_words(r['success_event'])}. Budget {_money(self.p.budget)}, evidence cutoff "
+                f"{fmt_date(r['as_of'])}, {r['secondary_metric']} {self.op} {self.limit:g}%.")
+
+    def _primary(self, c: Candidate) -> dict:
+        obj = self.req["objective"]
+        status = c.outcome_status
+        if obj == "net_value":
+            val = _num(c.net_value) if c.net_value is not None else None
+            unit = "USD"
+        elif obj == "max_confirmed_outcomes":
+            val, unit = c.outcome, "count"
+        else:
+            val, unit = (_num(c.cpo) if c.cpo else None), "USD"
+            if status == "confirmed" and c.outcome == 0:
+                status = "unavailable"
+        if val is None and status == "confirmed":
+            status = "unavailable"
+        return {"name": obj, "value": val, "unit": unit, "status": status}
+
+    def _secondary(self, c: Candidate) -> dict:
+        return {"name": self.req["secondary_metric"], "value": _num(c.secondary_rate), "unit": "percent",
+                "numerator": c.secondary_num, "denominator": c.secondary_den, "status": c.secondary_status,
+                "operator": self.op, "limit": _num(self.limit), "meets_limit": c.meets_limit}
+
+    def _decision_metrics(self) -> list[dict]:
+        out = []
+        funded = {(a["candidate"].ad_id, a["candidate"].scope_id) for a in self.allocs}
+        for c in self.cands:
+            relevant = (c.scope["eligible"] == 1 and c.is_campaign_ad) or (c.ad_id, c.scope_id) in funded
+            if not relevant:
+                continue
+            m = {"ad_variant_id": c.ad_id, "scope": {"scope_id": c.scope_id}, "spend_usd": _num(c.spend),
+                 "qualifying_outcomes": c.outcome, "primary": self._primary(c), "secondary": self._secondary(c)}
+            if c.projected_outcomes is not None:
+                m["forecast"] = {"basis": "block price x historical outcomes per historical dollar, rounded down",
+                                 "block_price_usd": _num(c.block_price), "projected_outcomes": c.projected_outcomes,
+                                 "projected_net_value_usd": _num(c.projected_net), "status": "projected"}
+            if c.unit_value is not None and self.req["objective"] == "net_value":
+                m["unit_value_usd"] = _num(c.unit_value)
+            if c.blocked:
+                m["excluded_because"] = c.blocked
+            out.append(m)
+            self._candidate_refs(c)
+        return out
+
+    def _candidate_refs(self, c: Candidate) -> None:
+        s = c.scope
+        cap = "no stated cap" if s["max_spend_usd"] is None else f"spend cap {_money(s['max_spend_usd'])}"
+        self.ref(c.scope_id, f"{'Eligible' if s['eligible'] else 'Ineligible'} placement: {scope_label(s)}, "
+                             f"audience '{s['audience']}', {cap}.")
+        for rid in c.outcome_reports:
+            if c.outcome_status == "confirmed":
+                self.ref(rid, f"{c.ad_id} in {s.get('region')}: {c.outcome} qualifying outcomes on {_money(c.spend)} spend.")
+            else:
+                self.ref(rid, f"{c.ad_id} in {s.get('region')}: qualifying outcome count {c.outcome_status} at cutoff.")
+        for rid in c.secondary_reports:
+            if c.secondary_status == "confirmed":
+                self.ref(rid, f"{_metric_words(self.req['secondary_metric'])} {c.secondary_num} of {c.secondary_den}"
+                              f" ({_r2(c.secondary_rate)}%) over {c.window_days} days for {c.ad_id}.")
+            elif c.secondary_status == "pending":
+                self.ref(rid, f"{_metric_words(self.req['secondary_metric'])} for {c.ad_id} is pending; expected "
+                              f"{fmt_date(c.secondary_settles)}.")
+            else:
+                self.ref(rid, f"{_metric_words(self.req['secondary_metric'])} for {c.ad_id} has no usable value.")
+
+    def _allocation_refs(self) -> None:
+        for a in self.allocs:
+            c = a["candidate"]
+            for d in c.deliveries:
+                self.ref(d["delivery_id"], f"{c.ad_id} ran in {c.scope.get('region')} on {fmt_date(d['delivery_date'])}: "
+                                           f"{_money(float(d['spend_usd']))} spend, {d['impressions']:,} impressions, {d['clicks']:,} clicks.")
+            for lid in c.ad_cap_ids:
+                lim = next((l for l in self.t.s.limits_by_scope.get(c.scope_id, []) if l["limit_id"] == lid), None)
+                if lim:
+                    cap = f"{_money(lim['max_spend_usd'])} spend" if lim["max_spend_usd"] is not None else f"{lim['remaining_capacity']} units"
+                    self.ref(lid, f"Active ad limit for {c.ad_id}: {cap} (effective {fmt_date(lim['effective_on'])}). {lim['reason'][:160]}")
+            self.ref(c.ad_id, f"Creative: “{sentences(self.t.s.ads.get(c.ad_id, {}).get('ad_copy') or '')[:1] and sentences(self.t.s.ads[c.ad_id]['ad_copy'])[0]}” CTA {self.t.s.ads.get(c.ad_id, {}).get('cta')}.")
+
+    # ------------------------------------------------------------------
+    def _comparisons_and_creative(self) -> tuple[list[dict], list[dict]]:
+        q = self.req["question"]
+        comps: list[dict] = []
+        creative: list[dict] = []
+        dids = [d["delivery_id"] for c in self.cands for d in c.deliveries]
+        self.analyzed = []
+        for comp in self.t.get_ab_tests(dids):
+            a = analyze_comparison(self.t, comp, self.req)
+            self.analyzed.append(a)
+            comps.append(self._analyzed_json(a))
+            self.ref(a["comparison_id"], f"Completed comparison reported {fmt_date(a['reported_on'])}; varied: {', '.join(a['varied'])}; "
+                                         f"{'isolates one element' if a['isolated'] else 'changes more than one element, so credit applies to the full ad'}.")
+            for arm in a["arms"]:
+                for did in arm["deliveries"]:
+                    d = self.t.s.deliveries[did]
+                    self.ref(did, f"{arm['arm_id']} delivery: {d['ad_id']} spent {_money(float(d['spend_usd']))} on {fmt_date(d['delivery_date'])}.")
+
+        # reference / peer benchmark
+        self.reference = None
+        rd = self.p.terms.get("reference_delivery")
+        if rd:
+            self.reference = reference_review(self.t, rd, self.req, self.scopes)
+            ref = self.reference
+            self.ref(rd, f"Reference extract: {ref.get('brand')} {ref.get('ad_id')} ({ref.get('ad_source')}); "
+                         f"{'usable benchmark' if ref['usable'] else 'not a usable benchmark: ' + '; '.join(ref['reasons'][:3])}.")
+            for sid in ref["source_ids"][1:]:
+                self.ref(sid, f"Report attached to reference extract {rd}.")
+        peer_ads = self._peer_ads()
+
+        wants_test = bool(TEST_WORDS.search(q))
+        zero_ad = self.p.terms.get("zero_count_test_ad")
+        if zero_ad:
+            zc = [c for c in self.cands if c.ad_id == zero_ad and c.outcome_status == "confirmed"]
+            wants_test = any(c.outcome == 0 for c in zc)
+            self.zero_rule = {"ad": zero_ad, "settled_zero": wants_test,
+                              "status": zc[0].outcome if zc else "not settled"}
+        else:
+            self.zero_rule = None
+        base = self._test_base_candidate()
+        if base is None or not wants_test:
+            return comps, creative
+
+        # creative recommendation + proposed test
+        rec, varied, arms = self._creative_idea(base, peer_ads)
+        if rec:
+            creative.append(rec)
+        region = base.scope.get("region")
+        held = [f"{region} audience", "placement", "offer", "CTA", "delivery dates", "spend per arm"]
+        if varied and "CTA" in varied[0]:
+            held.remove("CTA")
+        test = {
+            "status": "proposed", "comparison_id": None, "arms": arms, "varied": varied, "held_fixed": held,
+            "decision_rule": (f"Switch if the edit lowers {self._primary_phrase()} and "
+                              f"{self.req['secondary_metric'].replace('_', ' ')} stays {self._op_words()} {self.limit:g}% "
+                              f"after both arms settle; otherwise keep the current version."),
+        }
+        arm_cost = self.p.terms.get("test_arm_cost")
+        if arm_cost:
+            fee = self.p.terms.get("test_fee", 0.0)
+            est = 2 * arm_cost + fee
+            test["estimated_cost_usd"] = _num(est)
+            test["cost_breakdown"] = {"per_arm_usd": _num(arm_cost), "arms": 2, "one_time_fee_usd": _num(fee)}
+            test["available_for_test_usd"] = _num(self.remaining)
+            test["fits_budget"] = bool(self.remaining + 1e-9 >= est)
+            if not test["fits_budget"]:
+                test["shortfall_usd"] = _num(est - self.remaining)
+                test["affordable_per_arm_usd"] = _num(max(self.remaining - fee, 0) / 2)
+        review = self._review_date()
+        if review:
+            lag = self._settle_lag(base)
+            ready = add_days(self.req["as_of"], 1 + lag)
+            test["timing"] = {"delivery_days": 1, "reporting_days": lag, "earliest_readout": ready, "review_date": review}
+            test["fits_deadline"] = ready <= review
+        comps.append(test)
+        return comps, creative
+
+    def _analyzed_json(self, a: dict) -> dict:
+        arms_txt = []
+        for arm in a["arms"]:
+            sec = (f"{arm['secondary_num']} of {arm['secondary_den']} ({arm['secondary_rate']}%, "
+                   f"{'meets' if arm['meets_limit'] else 'misses'} the {self.limit:g}% limit)"
+                   if arm["secondary_rate"] is not None else "secondary result pending")
+            out = (f"{arm['outcomes']} outcomes on {_money(arm['spend'])} ({_money(arm['cpo'])} each)"
+                   if arm["outcomes"] is not None else f"outcomes pending on {_money(arm['spend'])}")
+            pooled = f" pooled across {', '.join(arm['deliveries'])}" if len(arm["deliveries"]) > 1 else ""
+            arms_txt.append(f"{arm['arm_id']} ({', '.join(arm['ads'])}{pooled}): {out}; {self.req['secondary_metric']} {sec}")
+        credit = ("The design isolates this single change, so the difference can be credited to it."
+                  if a["isolated"] else
+                  "More than one element differs between the served ads, so the result supports the full ad only, not a single element.")
+        win = None
+        scored = [x for x in a["arms"] if x["cpo"] is not None]
+        if scored:
+            passing = [x for x in scored if x["meets_limit"]]
+            pool = passing or scored
+            win = min(pool, key=lambda x: x["cpo"]) if self.req["objective"] != "max_confirmed_outcomes" else max(pool, key=lambda x: x["outcomes"])
+        finding = "; ".join(arms_txt) + ". " + credit
+        if win:
+            finding += f" Best arm inside the limit: {win['arm_id']} ({', '.join(win['ads'])})." if win.get("meets_limit") else " No arm clears the secondary limit."
+        return {
+            "status": "analyzed", "comparison_id": a["comparison_id"], "arms": [x["arm_id"] for x in a["arms"]],
+            "varied": a["varied"], "held_fixed": a["held_fixed"], "finding": finding,
+            "arm_results": [{"arm_id": x["arm_id"], "ad_variant_ids": x["ads"], "delivery_ids": x["deliveries"],
+                             "spend_usd": _num(x["spend"]), "qualifying_outcomes": x["outcomes"],
+                             "cost_per_outcome": x["cpo"], "secondary_value": x["secondary_rate"],
+                             "secondary_numerator": x["secondary_num"], "secondary_denominator": x["secondary_den"],
+                             "meets_limit": x["meets_limit"], "pending": x["pending"]} for x in a["arms"]],
+            "isolates_single_element": a["isolated"], "randomized": a["randomized"],
+        }
+
+    def _peer_ads(self) -> list[dict]:
+        names = []
+        for a in self.t.s.ads.values():
+            if a["ad_source"] == "peer" and a["campaign_id"] == self.req["campaign_id"] and a["brand"] and a["brand"] in self.req["question"]:
+                names.append(self.t.inspect_creative(a["ad_id"]))
+        if self.reference and self.reference.get("ad_id"):
+            ra = self.t.s.ads.get(self.reference["ad_id"])
+            if ra and ra["ad_source"] == "peer" and all(ra["ad_id"] != x["ad_id"] for x in names):
+                names.append(self.t.inspect_creative(ra["ad_id"]))
+        return names
+
+    def _test_base_candidate(self) -> Candidate | None:
+        if self.allocs:
+            return self.allocs[0]["candidate"]
+        zero_ad = self.p.terms.get("zero_count_test_ad")
+        pool = [c for c in self.cands if c.is_campaign_ad and (not zero_ad or c.ad_id == zero_ad)]
+        pool.sort(key=lambda c: (c.scope["eligible"] != 1, c.cpo is None, c.cpo or 0))
+        return pool[0] if pool else None
+
+    def _creative_idea(self, base: Candidate, peer_ads: list[dict]) -> tuple[dict | None, list[str], list[str]]:
+        ad = self.t.inspect_creative(base.ad_id)
+        q = self.req["question"]
+        # 1) video: move the strongest-responding segment to the opening
+        seg = best_segment(self.t, [d["delivery_id"] for d in base.deliveries])
+        if seg and seg["segment"]["segment_start_ms"] > seg["opening"]["segment_start_ms"]:
+            s = seg["segment"]
+            ref = f"{ms_to_ts(s['segment_start_ms'])}–{ms_to_ts(s['segment_end_ms'])}"
+            self.ref(s["segment_report_id"], f"{base.ad_id} segment {ref}: {s['cta_clicks']} CTA clicks from "
+                                             f"{s['playbacks_at_start']} playbacks ({seg['rate']:.2f} per 100) vs "
+                                             f"{seg['opening_rate']:.2f} per 100 in the opening window.")
+            self.ref(seg["opening"]["segment_report_id"], f"Opening window {ms_to_ts(seg['opening']['segment_start_ms'])}–"
+                                                          f"{ms_to_ts(seg['opening']['segment_end_ms'])} of the delivered {base.ad_id} video.")
+            rec = {"ad_variant_id": base.ad_id, "element": "video opening", "reference": ref,
+                   "proposed_change": f"Cut a version that opens on the {ref} moment of the linked video and keep the rest of the edit.",
+                   "reason": f"That window drew {seg['rate']:.2f} CTA clicks per 100 playbacks versus {seg['opening_rate']:.2f} in the opening. "
+                             "Fund the cut only if qualifying outcomes confirm it.",
+                   "source_id": s["segment_report_id"]}
+            return rec, ["opening scene"], [f"current {base.ad_id} opening", f"{base.ad_id} opening on {ref}"]
+        # 2) a draft creative question stated in the request
+        dq = re.search(r"draft creative question is [‘'\"]([^’'\"]+)[’'\"]", q)
+        copy_lines = sentences(ad.get("ad_copy") or "")
+        if dq:
+            question = dq.group(1).rstrip("?")
+            rec = {"ad_variant_id": base.ad_id, "element": "creative order", "reference": copy_lines[0] if copy_lines else None,
+                   "proposed_change": f"Build a single-change variant that answers: {question}.",
+                   "reason": "The client's draft question; test it against the funded version once approved.", "source_id": base.ad_id}
+            return rec, [question], [f"current {base.ad_id}", f"{base.ad_id} with the change"]
+        # 3) peer creative idea
+        if peer_ads:
+            peer = peer_ads[0]
+            line = (sentences(peer.get("ad_copy") or "") or [""])[0]
+            self.ref(peer["ad_id"], f"Peer creative from {peer['brand']}: “{line}” (CTA {peer.get('cta')}).")
+            rec = {"ad_variant_id": base.ad_id, "element": "opening line",
+                   "reference": line, "proposed_change": f"Test an opening line that borrows the peer's angle (“{line[:90]}”) using only claims the client can offer.",
+                   "reason": f"Idea only: {peer['brand']} results are not a like-for-like benchmark for this client's qualifying outcome.",
+                   "source_id": peer["ad_id"]}
+            return rec, ["opening line"], [f"current {base.ad_id} copy", f"{base.ad_id} with peer-inspired opening line"]
+        # 4) single copy-line edit on the funded ad
+        first = copy_lines[0] if copy_lines else None
+        rec = {"ad_variant_id": base.ad_id, "element": "opening line of the copy", "reference": first,
+               "proposed_change": f"Test one clearer first line that states the qualifying step ({_event_words(self.req['success_event'])}) up front; keep media and CTA unchanged.",
+               "reason": "One controlled copy change is the cleanest way to learn what moves the qualifying outcome.",
+               "source_id": base.ad_id}
+        self.ref(base.ad_id, f"Current copy opens with “{first}”.")
+        return rec, ["opening line of the copy"], [f"current {base.ad_id} copy", f"{base.ad_id} with a revised first line"]
+
+    def _review_date(self) -> str | None:
+        q = self.req["question"]
+        m = re.search(r"(?:review|readout|result)[^.]*?(\d{4}-\d{2}-\d{2})", q) or \
+            re.search(r"test slot is (?:on )?([A-Z][a-z]+ \d{1,2})", q)
+        if m and re.match(r"\d{4}", m.group(1)):
+            if "effective" in q[max(0, m.start(1) - 40):m.start(1)]:
+                return None
+            return m.group(1)
+        return None
+
+    def _settle_lag(self, c: Candidate) -> int:
+        lags = []
+        for d in c.deliveries:
+            for r in self.t.s.secondary_by_delivery.get(d["delivery_id"], []) + self.t.s.outcomes_by_delivery.get(d["delivery_id"], []):
+                if r["reported_on"] <= self.req["as_of"]:
+                    lags.append(days_between(d["delivery_date"], r["reported_on"]))
+        return max(lags) if lags else (c.window_days or 7)
+
+    def _primary_phrase(self) -> str:
+        e = _event_words(self.req["success_event"])
+        return {"cost_per_outcome": f"cost per {e}", "max_confirmed_outcomes": f"confirmed {e} per dollar",
+                "net_value": f"net contribution per dollar from {e}"}.get(self.req["objective"], e)
+
+    def _op_words(self) -> str:
+        return {"<=": "at or below", ">=": "at or above", "<": "below", ">": "above"}.get(self.op, self.op)
+
+    # ------------------------------------------------------------------
+    def _rationale(self, comparisons: list[dict]) -> str:
+        parts = []
+        lim = f"{self.limit:g}%"
+        sec = self.req["secondary_metric"].replace("_", " ")
+        for a in self.allocs:
+            c = a["candidate"]
+            if self.p.terms.get("block_mode") and c.projected_outcomes is not None:
+                extra = f", projecting {c.projected_outcomes} outcomes" + (f" and {_money(c.projected_net)} net value" if c.projected_net is not None else "")
+                parts.append(f"Book {c.ad_id} in {c.scope.get('region')} as one {_money(a['amount'])} block{extra}; {sec} {c.secondary_num} of {c.secondary_den} ({_r2(c.secondary_rate)}%) is {self._op_words()} {lim}.")
+                continue
+            metric = (f"{_money(c.cpo)} per outcome" if self.req["objective"] != "net_value"
+                      else f"{_money(c.net_value)} net on {_money(c.spend)}")
+            parts.append(f"Fund {c.ad_id} in {c.scope.get('region')} with {_money(a['amount'])} ({metric}; {sec} "
+                         f"{c.secondary_num}/{c.secondary_den} = {_r2(c.secondary_rate)}% vs {self.op} {lim}).")
+        # strongest rejected alternative
+        funded = {(a["candidate"].ad_id, a["candidate"].scope_id) for a in self.allocs}
+        rejected = [c for c in self.cands if c.is_campaign_ad and c.scope["eligible"] == 1 and (c.ad_id, c.scope_id) not in funded and c.blocked]
+        rejected.sort(key=lambda c: (c.cpo is None, c.cpo or 0))
+        for c in rejected[:2]:
+            why = c.blocked[0]
+            if why == "misses secondary limit":
+                why = f"misses the limit at {_r2(c.secondary_rate)}%"
+            elif why.startswith("secondary metric pending"):
+                why = f"its {sec} is pending until {fmt_date(c.secondary_settles)}"
+            parts.append(f"Skip {c.ad_id} in {c.scope.get('region')}: {why}.")
+        if self.p.terms.get("shared_cap"):
+            sc = self.p.terms["shared_cap"]
+            parts.append(f"The shared cap for {' and '.join(sc['ads'])} is {_money(sc['amount'])} (effective {fmt_date(sc['effective_on'])}).")
+        if self.reference:
+            r = self.reference
+            parts.append(f"{r['delivery_id']} is {'a usable' if r['usable'] else 'not a usable'} benchmark" +
+                         (f" ({r['reasons'][0]})." if r["reasons"] else "."))
+        notes = breakdown_notes(self.scopes)
+        if notes and re.search(r"breakdown|audience|bookable|eligible", self.req["question"], re.I):
+            n = notes[0]
+            parts.append(f"The breakdown that matters is {n['dimension']}: {n['eligible'].get(n['dimension'])} is eligible, {n['ineligible'].get(n['dimension'])} is not.")
+        for comp in comparisons:
+            if comp["status"] == "analyzed":
+                parts.append(f"{comp['comparison_id']} {'isolates ' + comp['varied'][0] if comp['isolates_single_element'] else 'changed ' + ', '.join(comp['varied']) + ', so only the full ad gets credit'}.")
+            elif comp["status"] == "proposed" and "fits_budget" in comp:
+                parts.append(f"The proposed test costs {_money(comp['estimated_cost_usd'])} against {_money(comp['available_for_test_usd'])} left, so it "
+                             f"{'fits' if comp['fits_budget'] else 'does not fit'} the budget.")
+        if self.zero_rule:
+            z = self.zero_rule
+            parts.append(f"{z['ad']} settled count is {z['status']}, so the follow-up test is {'recommended' if z['settled_zero'] else 'not triggered'}.")
+        if self.remaining > 0:
+            parts.append(f"Leave {_money(self.remaining)} unallocated: no further placement has eligible room backed by settled evidence inside the limit.")
+        if not self.allocs:
+            parts.insert(0, "Hold the budget.")
+        return " ".join(parts)
+
+    def _trace_dict(self) -> dict:
+        return {"case_id": self.req["case_id"], "as_of": self.req["as_of"], "terms": self.p.terms,
+                "tool_calls": self.trace.calls,
+                "candidates": [{"ad_id": c.ad_id, "scope_id": c.scope_id, "spend": c.spend, "outcomes": c.outcome,
+                                "outcome_status": c.outcome_status, "cpo": _num(c.cpo), "net_value": _num(c.net_value),
+                                "secondary": [c.secondary_num, c.secondary_den], "secondary_status": c.secondary_status,
+                                "meets_limit": c.meets_limit, "ad_cap": c.ad_cap, "ad_cap_ids": c.ad_cap_ids,
+                                "projected_outcomes": c.projected_outcomes, "projected_net": c.projected_net,
+                                "blocked": c.blocked} for c in self.cands]}
+
+
+def build_row(store: DataStore, req: dict) -> dict:
+    return PlanBuilder(store, req).build()
+
+
+def row_to_csv(row: dict) -> dict:
+    out = {}
+    for k, v in row.items():
+        out[k] = json.dumps(v, ensure_ascii=False, separators=(",", ":")) if k.endswith("_json") else v
+    return out

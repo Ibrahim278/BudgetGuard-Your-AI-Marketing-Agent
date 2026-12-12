@@ -28,6 +28,15 @@ deterministic draft and must keep the direct answers; otherwise the draft is kep
 Without a key the same command runs with zero model calls.
 See [`code/README.md`](code/README.md#optional-claude-layer).
 
+## Web app
+
+SpendGuard also ships as a web app: browse the 30 clients and their creatives, open any
+budget request to see the plan, the options considered, the evidence and the evaluator's
+checks, and move the budget, guardrail or evidence cutoff to re-plan live. It is a Next.js
+frontend (`web/`) over a FastAPI wrapper (`api/`) that imports the agent unchanged, so the
+hackathon outputs above stay reproducible (CI re-checks the 37/37 sample match).
+Setup and Vercel deployment: [`web/README.md`](web/README.md).
+
 - Solution docs, design and evaluator details: [`code/README.md`](code/README.md)
 - Agent: [`code/agent/`](code/agent) · Evaluator: [`code/evaluation/main.py`](code/evaluation/main.py)
 - Evaluation report: [`code/evaluation/evaluation.md`](code/evaluation/evaluation.md) · Usage: [`code/evaluation/usage_report.md`](code/evaluation/usage_report.md)

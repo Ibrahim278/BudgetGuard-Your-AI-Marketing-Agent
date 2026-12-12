@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "{dataset/**,code/agent/**,code/evaluation/**,code/traces/*.jsonl,output.csv}",
+      "maxDuration": 30
+    }
+  }
+}

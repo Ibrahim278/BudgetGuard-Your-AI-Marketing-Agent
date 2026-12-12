@@ -1,0 +1,4 @@
+# Web API (Vercel Python function in api/). The hackathon agent itself needs only the standard library.
+fastapi>=0.115
+pillow>=10
+anthropic>=2.20  # optional Claude layer, used only when SPENDGUARD_WEB_LLM=on

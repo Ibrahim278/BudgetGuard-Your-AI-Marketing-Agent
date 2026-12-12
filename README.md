@@ -1,3 +1,32 @@
+# SpendGuard: your AI marketing budget agent
+
+Solution for **HackerRank Orchestrate, December 2026: "Are the Campaigns Working?"**
+
+SpendGuard reads each client's brief, case scopes, delivery performance, outcome and
+secondary reports, ad limits, A/B tests, video segment metrics and creatives, then
+recommends which ads to fund, where, and how much. It keeps every allocation inside the
+client's budget, eligibility, caps and secondary-metric limit, leaves unsupported money
+unallocated, and proposes creative edits or A/B tests with cost and timing.
+
+```bash
+python3 code/main.py                        # 500 plans -> output.csv (about 1 s, deterministic)
+python3 code/evaluation/main.py --samples   # evaluator -> code/evaluation/evaluation.md
+```
+
+| Result | |
+| --- | --- |
+| Evaluator verdicts on the 500 scored requests | 500 PASS |
+| Worked sample plans matched (allocations and unallocated budget) | 37 / 37 |
+| Model calls / cost | 0 / $0.00 (fully deterministic tools and planner) |
+
+- Solution docs, design and evaluator details: [`code/README.md`](code/README.md)
+- Agent: [`code/agent/`](code/agent) · Evaluator: [`code/evaluation/main.py`](code/evaluation/main.py)
+- Evaluation report: [`code/evaluation/evaluation.md`](code/evaluation/evaluation.md) · Usage: [`code/evaluation/usage_report.md`](code/evaluation/usage_report.md)
+
+The original challenge brief follows.
+
+---
+
 # HackerRank Orchestrate - December 2026
 
 ## Are the Campaigns Working?

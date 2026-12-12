@@ -51,6 +51,26 @@ about 2 seconds. Output is deterministic: no model calls, no randomness.
 5. **Unallocated** is the budget minus the rollout allocations; test costs are
    never subtracted from it.
 
+## Direct answers to the request
+
+Before the general rationale, each plan answers the specific ask in the request,
+computed from the same evidence:
+
+- cushion to the secondary limit in percentage points
+- one-more-failure stress test and the most failures the reviewed cohort can take
+- outcomes per $100 of observed spend, net contribution per dollar
+- funnel-to-outcome rates (for example starts that reached delivery)
+- pooled cost and secondary rate across the funded cohorts
+- spare room if more money arrives, and which closed placement to ask to reopen
+- which options fail a stated minimum-outcome rule
+- A/B lift, whether a single element can take credit, and whether an edit is
+  ready for the next flight (yes / no / not yet, with the pending report date)
+- peer reference click-through rate against the client's, and whether it is a
+  usable benchmark
+- the creative element to keep visible for placement reviews
+- proposed tests use the topic the request names (text-only prompt, size cue,
+  product crop, draft creative question)
+
 ## How comparisons are used
 
 - Completed A/B tests touching the case's deliveries are reconstructed arm by arm
@@ -76,9 +96,32 @@ every case for evidence (brief and scopes retrieved, sources exist, nothing afte
 `as_of`, metrics match a recomputation), reasoning (funded variants inside the
 limit, A/B arm figures, isolated-element credit, test specification and cost
 arithmetic) and decision (budget reconciliation, eligibility, scope caps, ad
-limits, shared caps, no qualifying option left unfunded). It also re-runs the 37
+limits, shared caps, no qualifying option left unfunded). It also checks that
+question-specific asks (cushion, per-$100, stress test, edit readiness, peer
+target, minimum outcomes) are answered in the rationale, and re-runs the 37
 samples and scores agreement with the worked plans. Results are in
 `evaluation/evaluation.md`; token use is in `evaluation/usage_report.md`.
+
+## Results (final run)
+
+| Check | Result |
+| --- | --- |
+| Scored requests written to `output.csv` | 500 / 500, header and JSON format checks pass |
+| Evaluator verdicts | 500 PASS, 0 warnings, 0 fail |
+| Sample allocations vs worked plans | 37 / 37 exact (ad, scope, amount) |
+| Sample unallocated budget | 37 / 37 |
+| Sample completed comparisons analyzed | 37 / 37 |
+| Sample proposed-test presence | 37 / 37 |
+| Model calls / tokens / cost | 0 / 0 / $0.00 |
+| Runtime | about 1 second for 500 requests |
+
+## Submission files
+
+| File | How to produce |
+| --- | --- |
+| `output.csv` | `python3 code/main.py` (written to the repo root) |
+| `code.zip` | `(cd code && zip -r ../code.zip . -x '__pycache__/*' '*/__pycache__/*')` |
+| `chat_transcript.zip` | `log.txt` + `agent-trace.zip` at the root (see `SUBMISSION.md`) |
 
 ## Limits and nondeterminism
 

@@ -1,0 +1,3 @@
+# Web API (Vercel Python function in api/). The hackathon agent itself needs only the standard library.
+fastapi>=0.115
+pillow>=10

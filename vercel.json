@@ -3,7 +3,7 @@
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
   "functions": {
     "api/index.py": {
-      "includeFiles": "{dataset/**,code/agent/**,code/evaluation/**,code/traces/*.jsonl,output.csv}",
+      "includeFiles": "{dataset/**,code/agent/**,code/evaluation/**,code/traces/*.jsonl,output.csv,server/**}",
       "maxDuration": 30
     }
   }

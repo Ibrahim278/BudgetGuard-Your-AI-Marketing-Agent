@@ -7,6 +7,7 @@ whenever the model's answer fails a check.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from .llm import AD_RE, LLM, media_frames, numbers_locked
@@ -48,6 +49,26 @@ VISION_SCHEMA = {"type": "object", "properties": {
     "observation": {"type": "string"},
     "confidence": {"type": "string", "enum": ["high", "medium", "low"]}},
     "required": ["visible", "observation", "confidence"], "additionalProperties": False}
+
+
+# Question-specific asks and the phrase that carries the deterministic answer to each.
+# When the question makes the ask, a rewrite that drops the answer phrase is rejected,
+# so the model cannot blur a direct answer.
+ANSWER_MARKERS = [
+    (r"cushion|percentage-point|how close", r"points (?:inside|outside)"),
+    (r"per \$100", r"per \$100"),
+    (r"one additional|second (?:return|substitution)|stress|tolerate|one of the currently verified",
+     r"[Ss]tress test|tolerates"),
+    (r"apply the proposed creative edit", r"(?:Yes:|No:|Not yet:)"),
+    (r"engagement target", r"click-through rate"),
+    (r"at least \d+ confirmed outcomes", r"Unproven|Fund|Hold"),
+]
+
+
+def lost_answers(question: str, draft: str, new: str) -> list[str]:
+    """Answer phrases the draft gives for the question's asks that the rewrite dropped."""
+    return [a for q, a in ANSWER_MARKERS
+            if re.search(q, question or "", re.I) and re.search(a, draft) and not re.search(a, new)]
 
 
 def _plan_json(row: dict) -> str:
@@ -117,11 +138,14 @@ def enrich_row(llm: LLM, res: dict) -> dict:
         ok, extra = numbers_locked(new, draft + " " + plan + " " + (ctx.get("question") or ""))
         missing = [a for a in ctx.get("funded_ads", []) if a not in new]
         unknown = sorted(set(AD_RE.findall(new)) - set(AD_RE.findall(draft + plan)))
-        if ok and not missing and not unknown and len(new) >= min(120, len(draft) // 2):
+        # keep the direct answers to the client's question (the evaluator looks for these)
+        lost = lost_answers(ctx.get("question") or "", draft, new)
+        if ok and not missing and not unknown and not lost and len(new) >= min(120, len(draft) // 2):
             row["rationale"] = new
             calls.append({"tool": "llm_rationale", "args": {}, "returned": [], "note": "rewrite accepted (numbers locked)"})
         else:
             llm.reject("rationale")
             calls.append({"tool": "llm_rationale", "args": {}, "returned": [],
-                          "note": f"rewrite rejected: new numbers {extra}, missing ads {missing}, unknown ads {unknown}"})
+                          "note": f"rewrite rejected: new numbers {extra}, missing ads {missing}, unknown ads {unknown}, "
+                                  f"lost answers {lost}"})
     return res

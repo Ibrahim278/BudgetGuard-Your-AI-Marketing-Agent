@@ -309,19 +309,22 @@ class Planner:
                 break
             cap = c.scope["max_spend_usd"]
             room = scope_room.setdefault(c.scope_id, float("inf") if cap is None else float(cap))
-            amount = min(remaining, room)
+            # every bound on this allocation, so the rationale can say which one set the amount
+            bounds = [(remaining, "the remaining budget"),
+                      (room, f"the {c.scope_id} spend cap" if cap is not None else None)]
             if c.ad_cap is not None:
-                amount = min(amount, float(c.ad_cap))
+                bounds.append((float(c.ad_cap), "ad limit " + ", ".join(c.ad_cap_ids) if c.ad_cap_ids else "the ad limit"))
             if c.ad_capacity_units is not None and c.cpo:
-                amount = min(amount, c.ad_capacity_units * c.cpo)
+                bounds.append((c.ad_capacity_units * c.cpo, f"the remaining capacity of {c.ad_capacity_units} units"))
             if shared and c.ad_id in shared["ads"]:
-                amount = min(amount, shared_room)
+                bounds.append((shared_room, "the shared cap"))
+            amount, limited_by = min(bounds, key=lambda b: b[0])
             amount = math.floor(amount + 1e-9)
             if amount <= 0:
                 continue
             if shared and c.ad_id in shared["ads"]:
                 shared_room -= amount
-            allocations.append({"candidate": c, "amount": amount})
+            allocations.append({"candidate": c, "amount": amount, "limited_by": limited_by})
             scope_room[c.scope_id] = room - amount
             remaining -= amount
         return allocations, remaining

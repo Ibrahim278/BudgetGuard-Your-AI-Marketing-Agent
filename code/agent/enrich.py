@@ -10,6 +10,7 @@ import json
 import re
 from pathlib import Path
 
+from .analysis import sentences
 from .llm import AD_RE, LLM, media_frames, numbers_locked
 
 RATIONALE_SYSTEM = """You write the rationale column of a marketing budget plan for a client.
@@ -21,7 +22,11 @@ Rules:
 - Use only facts and numbers that appear in the draft or the plan JSON. Never compute, round or invent a number.
 - Name every funded ad and the amount it gets, and say how much budget is left unallocated and why.
 - Keep every exclusion reason and every limit check that the draft states.
-- No headings, no bullet points, no markdown. 90 to 220 words."""
+- Keep each figure attached to the same ad, scope and source id as in the draft; keep every source id the draft names.
+- Keep the direct answers the draft opens with (Yes:, No:, Partly:, Not yet:, stress test, per $100 and similar).
+- Keep the "What would change the plan" sentence.
+- Never mention the draft, the planner or the plan JSON; write as the analyst.
+- No headings, no bullet points, no markdown. 90 to 240 words."""
 
 RATIONALE_SCHEMA = {"type": "object", "properties": {"rationale": {"type": "string"}},
                     "required": ["rationale"], "additionalProperties": False}
@@ -29,6 +34,7 @@ RATIONALE_SCHEMA = {"type": "object", "properties": {"rationale": {"type": "stri
 COPY_SYSTEM = """You draft ad copy for a single-change creative test.
 You get the current ad (copy, CTA), the change to test and a production brief.
 Write the new variant so that only the named element changes; everything listed under keep_unchanged stays as delivered.
+Keep the same number of sentences as the current copy: if it has one sentence, the new copy has one sentence.
 Use only claims already present in the current copy. Do not add prices, percentages, dates or other numbers that are not in the input.
 Keep the brand voice. Plain text, no emoji."""
 
@@ -62,6 +68,8 @@ ANSWER_MARKERS = [
     (r"apply the proposed creative edit", r"(?:Yes:|No:|Not yet:)"),
     (r"engagement target", r"click-through rate"),
     (r"at least \d+ confirmed outcomes", r"Unproven|Fund|Hold"),
+    (r"commit[^.?]*today|spend[^.?]*today", r"(?:Yes:|No:|Partly:)"),
+    (r"which reported counts|which counts", r"rests on"),
 ]
 
 
@@ -118,6 +126,8 @@ def enrich_row(llm: LLM, res: dict) -> dict:
         if not out:
             continue
         ok, extra = numbers_locked(" ".join(out.values()), json.dumps(payload, ensure_ascii=False))
+        if ok and len(sentences(out.get("full_copy", ""))) != len(sentences(ad["copy"])):
+            ok, extra = False, ["sentence count changed"]
         if not ok:
             llm.reject("creative_copy")
             calls.append({"tool": "llm_creative_copy", "args": {"ad_id": rec["ad_variant_id"]}, "returned": [],

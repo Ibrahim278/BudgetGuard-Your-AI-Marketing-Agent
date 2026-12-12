@@ -224,7 +224,9 @@ class PlanBuilder:
         if rd:
             self.reference = reference_review(self.t, rd, self.req, self.scopes)
             ref = self.reference
-            self.ref(rd, f"Reference extract: {ref.get('brand')} {ref.get('ad_id')} ({ref.get('ad_source')}); "
+            counts = (f"{ref['clicks']:,} clicks on {ref['impressions']:,} impressions; "
+                      if ref.get("impressions") else "")
+            self.ref(rd, f"Reference extract: {ref.get('brand')} {ref.get('ad_id')} ({ref.get('ad_source')}); {counts}"
                          f"{'usable benchmark' if ref['usable'] else 'not a usable benchmark: ' + '; '.join(ref['reasons'][:3])}.")
             for sid in ref["source_ids"][1:]:
                 self.ref(sid, f"Report attached to reference extract {rd}.")
@@ -509,9 +511,28 @@ class PlanBuilder:
                       ("scope has no spend room" in c.blocked or "ad-specific limit is $0" in c.blocked)]
             for c in sorted(closed, key=lambda c: c.cpo)[:1]:
                 out.append(f"Ask to reopen {c.ad_id} in {c.scope.get('region')}: it cost {_money(c.cpo)} per outcome historically but has no room today.")
+        # "can we commit the money today?"
+        if re.search(r"commit[^.?]*today|spend[^.?]*today", q, re.I):
+            spent = sum(a["amount"] for a in self.allocs)
+            dl = self.req.get("decision_deadline")
+            when = f" before the {fmt_date(dl)} deadline" if dl else ""
+            if spent and self.remaining <= 0:
+                out.append(f"Yes: commit all {_money(spent)} today{when}.")
+            elif spent:
+                out.append(f"Partly: commit {_money(spent)} today{when} and hold {_money(self.remaining)}.")
+            else:
+                out.append(f"No: hold the full {_money(self.p.budget)} today; nothing qualifies yet.")
+        # which reported counts back the plan
+        if re.search(r"which reported counts|which counts|which (?:reports|numbers) support", q, re.I):
+            for c in funded:
+                if c.outcome_reports and c.outcome_status == "confirmed":
+                    out.append(f"{c.ad_id} rests on {', '.join(c.outcome_reports)}: {c.outcome} confirmed outcomes at the cutoff.")
         # minimum-outcome rule
         mo = self.p.terms.get("min_outcomes")
         if mo:
+            for c in funded:
+                if c.outcome is not None and c.outcome >= mo:
+                    out.append(f"{c.ad_id} has {c.outcome} confirmed outcomes, which clears the {mo}-outcome rule.")
             unproven = sorted({c.ad_id for c in self.cands if c.is_campaign_ad and c.scope["eligible"] == 1 and c.outcome is not None and c.outcome < mo})
             if unproven:
                 out.append(f"Unproven under the {mo}-outcome rule: {', '.join(unproven)}; they get no money today.")
@@ -558,6 +579,61 @@ class PlanBuilder:
             out.append(f"Keep the approved {req_text} visible in {funded[0].ad_id}; other variants do not match the placement requirement.")
         return out
 
+    def _ranked_behind(self, funded: set) -> list[str]:
+        """Options that pass every check but lost on the primary metric: say why they get nothing."""
+        if not self.allocs or self.req["objective"] == "net_value":
+            return []
+        best = min((a["candidate"] for a in self.allocs if a["candidate"].cpo), key=lambda c: c.cpo, default=None)
+        out = []
+        behind = [c for c in self.cands if c.is_campaign_ad and c.fundable and (c.ad_id, c.scope_id) not in funded
+                  and c.cpo and best and c.cpo > best.cpo]
+        for c in sorted(behind, key=lambda c: c.cpo)[:2]:
+            out.append(f"{c.ad_id} in {scope_label(c.scope)} also passes but costs {_money(c.cpo)} per outcome against "
+                       f"{_money(best.cpo)} for {best.ad_id}, so it ranks behind.")
+        return out
+
+    def _room_breakdown(self) -> str | None:
+        """Among the scopes the ads ran in, the one dimension that separates a funded scope from one with no room."""
+        from .analysis import DIMENSIONS
+        funded = {a["candidate"].scope_id: a["candidate"].scope for a in self.allocs}
+        others = {c.scope_id: c.scope for c in self.cands if c.scope_id not in funded and c.scope["eligible"] == 1
+                  and c.blocked and "no spend room" in " ".join(map(str, c.blocked))}
+        best = None
+        for f in funded.values():
+            for o in others.values():
+                diff = [k for k in DIMENSIONS if k != "audience" and (f.get(k) or "") != (o.get(k) or "")]
+                if diff and (best is None or len(diff) < len(best[2])):
+                    best = (f, o, diff)
+        if not best or len(best[2]) > 2:
+            return None
+        f, o, diff = best
+        what = " and ".join(diff)
+        fv = " ".join(str(f.get(k)) for k in diff)
+        ov = " ".join(str(o.get(k)) for k in diff)
+        cap = o["max_spend_usd"]
+        return (f"The breakdown that matters is {what}: {fv} ({f['scope_id']}) has room, while {ov} "
+                f"({o['scope_id']}) has {'a $0 cap' if cap == 0 else 'no room left'}, so the same ads cannot be bought there.")
+
+    def _what_would_change(self) -> list[str]:
+        """The evidence that would move money: the funded ads' margin and the pending options."""
+        out = []
+        for a in self.allocs[:2]:
+            c = a["candidate"]
+            if c.secondary_num is None or not c.secondary_den or self.op not in ("<=", "<"):
+                continue
+            n, d = c.secondary_num, c.secondary_den
+            tol = int(self.limit * d // 100) if self.op == "<=" else int((self.limit * d - 1e-9) // 100)
+            span = f" from {c.window_days} days of reports" if c.window_days else ""
+            out.append(f"What would change the plan: {c.ad_id} stays funded while its {self.req['secondary_metric'].replace('_', ' ')} "
+                       f"holds at {tol} of {d} or fewer (now {n}{span}); recheck before scaling, since a larger spend may not repeat "
+                       f"the observed cost per outcome.")
+        pending = [c for c in self.cands if c.is_campaign_ad and c.scope["eligible"] == 1 and c.secondary_settles
+                   and c.blocked and str(c.blocked[0]).startswith("secondary metric pending")]
+        for c in sorted(pending, key=lambda c: c.secondary_settles)[:1]:
+            out.append(f"Revisit {c.ad_id} in {c.scope.get('region')} once its pending report settles on {fmt_date(c.secondary_settles)}; "
+                       f"if it lands inside the limit it can take the held money.")
+        return out
+
     def _review_date(self) -> str | None:
         q = self.req["question"]
         m = re.search(r"(?:review|readout|result)[^.]*?(\d{4}-\d{2}-\d{2})", q) or \
@@ -597,8 +673,9 @@ class PlanBuilder:
                 continue
             metric = (f"{_money(c.cpo)} per outcome" if self.req["objective"] != "net_value"
                       else f"{_money(c.net_value)} net on {_money(c.spend)}")
+            set_by = f"; the amount is set by {a['limited_by']}" if a.get("limited_by") else ""
             parts.append(f"Fund {c.ad_id} in {c.scope.get('region')} with {_money(a['amount'])} ({metric}; {sec} "
-                         f"{c.secondary_num}/{c.secondary_den} = {_r2(c.secondary_rate)}% vs {self.op} {lim}).")
+                         f"{c.secondary_num}/{c.secondary_den} = {_r2(c.secondary_rate)}% vs {self.op} {lim}{set_by}).")
         # strongest rejected alternative
         funded = {(a["candidate"].ad_id, a["candidate"].scope_id) for a in self.allocs}
         rejected = [c for c in self.cands if c.is_campaign_ad and c.scope["eligible"] == 1 and (c.ad_id, c.scope_id) not in funded and c.blocked]
@@ -609,7 +686,8 @@ class PlanBuilder:
                 why = f"misses the limit at {_r2(c.secondary_rate)}%"
             elif why.startswith("secondary metric pending"):
                 why = f"its {sec} is pending until {fmt_date(c.secondary_settles)}"
-            parts.append(f"Skip {c.ad_id} in {c.scope.get('region')}: {why}.")
+            parts.append(f"Skip {c.ad_id} in {scope_label(c.scope)}: {why}.")
+        parts += self._ranked_behind(funded)
         if self.p.terms.get("shared_cap"):
             sc = self.p.terms["shared_cap"]
             parts.append(f"The shared cap for {' and '.join(sc['ads'])} is {_money(sc['amount'])} (effective {fmt_date(sc['effective_on'])}).")
@@ -617,9 +695,16 @@ class PlanBuilder:
             r = self.reference
             parts.append(f"{r['delivery_id']} is {'a usable' if r['usable'] else 'not a usable'} benchmark" +
                          (f" ({r['reasons'][0]})." if r["reasons"] else "."))
-        notes = breakdown_notes(self.scopes)
+        room_note = self._room_breakdown() if re.search(r"breakdown", self.req["question"], re.I) else None
+        notes = [] if room_note else breakdown_notes(self.scopes)
+        if room_note:
+            parts.append(room_note)
         if notes and re.search(r"breakdown|audience|bookable|eligible", self.req["question"], re.I):
+            seen = {c.scope_id for c in self.cands}
+            notes.sort(key=lambda n: -((n["eligible"]["scope_id"] in seen) + (n["ineligible"]["scope_id"] in seen)))
             n = notes[0]
+            for sc in (n["eligible"], n["ineligible"]):
+                self.ref(sc["scope_id"], f"{'Eligible' if sc['eligible'] else 'Ineligible'} placement: {scope_label(sc)}.")
             parts.append(f"The breakdown that matters is {n['dimension']}: {n['eligible'].get(n['dimension'])} is eligible, {n['ineligible'].get(n['dimension'])} is not.")
         for comp in comparisons:
             if comp["status"] == "analyzed":
@@ -644,6 +729,7 @@ class PlanBuilder:
             parts.append(f"{z['ad']} settled count is {z['status']}, so the follow-up test is {'recommended' if z['settled_zero'] else 'not triggered'}.")
         if self.remaining > 0:
             parts.append(f"Leave {_money(self.remaining)} unallocated: no further placement has eligible room backed by settled evidence inside the limit.")
+        parts += self._what_would_change()
         if not self.allocs:
             parts.insert(0, "Hold the budget.")
         return " ".join(dict.fromkeys(parts))

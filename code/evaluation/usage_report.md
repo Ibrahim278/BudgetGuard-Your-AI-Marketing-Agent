@@ -3,6 +3,7 @@
 Run: full-dataset run that produced the submitted `output.csv`
 (`python3 code/main.py`, 500 requests from `dataset/marketing_requests.csv`, 408.81 s wall time).
 Model layer: enabled (claude-opus-5-5, effort medium).
+Provider: Anthropic (Messages API); model: claude-opus-5-5.
 
 | Task | Model | Model calls | Answers reused from cache | Input tokens (all) | of which cache reads | Output tokens | Cost (USD) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -12,8 +13,12 @@ Model layer: enabled (claude-opus-5-5, effort medium).
 | **Total** | | **500** | **190** | **1075433** | **264204** | **325012** | **9.8023** |
 
 - Requests in the run: 500
+- Total tokens: 1400445 (input 1075433, output 325012)
 - Average tokens per request: 2800.9
-- Cost per request: $0.0196
+- Estimated total cost: $9.8023
+- Estimated cost per request: $0.0196
+- Answers reused from the disk cache cost nothing in this run; they were paid for when first requested
+  in an earlier run with identical inputs, and their tokens are not counted above.
 - API errors: 0; refusals or truncations: 0;
   answers rejected by the numbers lock: 54 (deterministic text kept for those)
 

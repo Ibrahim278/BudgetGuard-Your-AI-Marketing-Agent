@@ -64,6 +64,14 @@ def requests_by_id() -> dict[str, dict]:
     return out
 
 
+def _media_list(ad: dict) -> list[str]:
+    return [m.strip() for m in (ad.get("media_path") or "").splitlines() if m.strip()]
+
+
+def _ad_view(ad: dict) -> dict:
+    return {**ad, "media": _media_list(ad)}
+
+
 def _brief_summary(b: dict) -> dict:
     return {k: v for k, v in b.items() if k != "text"}
 
@@ -90,7 +98,9 @@ def clients() -> list[dict]:
         out.append({**_brief_summary(b),
                     "ad_count": len(ads),
                     "case_count": sum(1 for r in reqs if r["campaign_id"] == cid),
-                    "thumbnail": next((a["media_path"] for a in ads if (a.get("media_path") or "").lower().endswith((".jpg", ".jpeg", ".png", ".webp"))), None)})
+                    "thumbnail": next((m for a in sorted(ads, key=lambda a: a["ad_id"]) for m in _media_list(a)
+                                       if m.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))),
+                                      next((m for a in ads for m in _media_list(a)), None))})
     return out
 
 
@@ -102,7 +112,7 @@ def client(campaign_id: str) -> dict:
         raise HTTPException(404, "unknown campaign")
     ads = sorted((a for a in s.ads.values() if a["campaign_id"] == campaign_id), key=lambda a: a["ad_id"])
     cases = [_case_summary(r) for r in requests_by_id().values() if r["campaign_id"] == campaign_id]
-    return {**b, "ads": ads, "cases": sorted(cases, key=lambda c: int(c["case_id"].split("_")[1]))}
+    return {**b, "ads": [_ad_view(a) for a in ads], "cases": sorted(cases, key=lambda c: int(c["case_id"].split("_")[1]))}
 
 
 @router.get("/cases/{case_id}")
@@ -142,9 +152,18 @@ def plan(body: PlanRequest) -> dict[str, Any]:
     # score the live plan with the same evaluator used for the submission
     mod, raw = evaluator()
     ev = mod.evaluate_case(raw, req, row_to_csv(row), res["trace"], set(requests_by_id()))
+    s = store()
+    scope_ids = {sc["scope_id"] for sc in s.scopes_by_case.get(req["case_id"], [])}
+    ad_ids = {m["ad_variant_id"] for m in row["decision_metrics_json"]} | {a["ad_variant_id"] for a in row["allocations_json"]}
+    for m in row["decision_metrics_json"] + row["allocations_json"]:
+        scope_ids.add(m["scope"]["scope_id"])
+    brief = s.briefs.get(req["campaign_id"], {})
     return {
         "request": req,
         "overrides": overrides,
+        "client": _brief_summary(brief) if brief else None,
+        "scopes": {i: s.scopes[i] for i in sorted(scope_ids) if i in s.scopes},
+        "ads": {i: _ad_view(s.ads[i]) for i in sorted(ad_ids) if i in s.ads},
         "plan": row,
         "trace": res["trace"],
         "evaluation": {"verdict": ev["verdict"],

@@ -1,48 +1,42 @@
 {
   "requests": 500,
-  "seconds": 367.03,
+  "seconds": 295.89,
   "llm": "enabled (claude-opus-5-5, effort medium)",
   "model": "claude-opus-5-5",
-  "model_calls": 446,
-  "cached_answers": 244,
+  "model_calls": 356,
+  "cached_answers": 334,
   "errors": 0,
-  "refusals": 2,
-  "rejected_answers": 66,
-  "input_tokens": 701240,
-  "output_tokens": 283085,
-  "cache_creation_input_tokens": 0,
-  "cache_read_input_tokens": 0,
-  "cost_usd": 8.4667,
+  "refusals": 0,
+  "rejected_answers": 32,
+  "input_tokens": 499347,
+  "output_tokens": 233791,
+  "cache_creation_input_tokens": 2690,
+  "cache_read_input_tokens": 149564,
+  "cost_usd": 6.7166,
   "by_task": {
     "rationale": {
-      "cached_answers": 156,
-      "rejected": 53,
-      "calls": 344,
-      "input_tokens": 614766,
-      "output_tokens": 211093,
-      "cache_creation_input_tokens": 0,
-      "cache_read_input_tokens": 0,
-      "refusals": 2,
-      "cost_usd": 6.6809
+      "cached_answers": 217,
+      "rejected": 14,
+      "calls": 283,
+      "input_tokens": 437364,
+      "output_tokens": 175010,
+      "cache_creation_input_tokens": 2690,
+      "cache_read_input_tokens": 149564,
+      "cost_usd": 5.293
     },
     "creative_copy": {
-      "cached_answers": 83,
-      "rejected": 13,
-      "calls": 89,
-      "input_tokens": 72230,
-      "output_tokens": 69145,
+      "cached_answers": 99,
+      "rejected": 18,
+      "calls": 73,
+      "input_tokens": 61983,
+      "output_tokens": 58781,
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
-      "cost_usd": 1.6718
+      "cost_usd": 1.4236
     },
     "vision_check": {
-      "cached_answers": 5,
-      "calls": 13,
-      "input_tokens": 14244,
-      "output_tokens": 2847,
-      "cache_creation_input_tokens": 0,
-      "cache_read_input_tokens": 0,
-      "cost_usd": 0.1139
+      "cached_answers": 18,
+      "cost_usd": 0.0
     }
   }
 }

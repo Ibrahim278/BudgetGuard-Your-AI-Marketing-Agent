@@ -248,6 +248,12 @@ class PlanBuilder:
             test["estimated_cost_usd"] = _num(est)
             test["cost_breakdown"] = {"per_arm_usd": _num(arm_cost), "arms": 2, "one_time_fee_usd": _num(fee)}
             test["available_for_test_usd"] = _num(self.remaining)
+            if base.cpo:
+                exp = int(arm_cost // base.cpo)
+                test["expected_outcomes_per_arm"] = exp
+                test["readout_note"] = (f"At the current {_money(base.cpo)} per outcome, each {_money(arm_cost)} arm should yield about {exp} "
+                                        f"{_event_words(self.req['success_event'])}; "
+                                        + ("treat a difference of one or two as noise." if exp < 20 else "enough to read a clear difference."))
             test["fits_budget"] = bool(self.remaining + 1e-9 >= est)
             if not test["fits_budget"]:
                 test["shortfall_usd"] = _num(est - self.remaining)
@@ -335,6 +341,7 @@ class PlanBuilder:
                    "reason": f"That window drew {seg['rate']:.2f} CTA clicks per 100 playbacks versus {seg['opening_rate']:.2f} in the opening. "
                              "Fund the cut only if qualifying outcomes confirm it.",
                    "source_id": s["segment_report_id"]}
+            rec["brief"] = self._brief(base, ad, f"move the {ref} footage to the first seconds", ["rest of the edit", "copy", "CTA", "offer", "audience"])
             return rec, ["opening scene"], [f"current {base.ad_id} opening", f"{base.ad_id} opening on {ref}"]
         # 2) a draft creative question stated in the request
         topic = self._test_topic()
@@ -346,6 +353,7 @@ class PlanBuilder:
                    "reason": f"The request asks whether the {topic} moves {_event_words(self.req['success_event'])}; a single-change arm isolates it.",
                    "source_id": base.ad_id}
             self.ref(base.ad_id, f"Current {base.ad_id} copy opens with \u201c{copy_lines[0] if copy_lines else ''}\u201d; CTA {ad.get('cta')}.")
+            rec["brief"] = self._brief(base, ad, f"the {topic}", ["media", "offer", "CTA", "audience", "placement"])
             return rec, [topic], [f"current {base.ad_id}", f"{base.ad_id} with the {topic} change"]
         copy_lines = sentences(ad.get("ad_copy") or "")
         if dq:
@@ -353,6 +361,7 @@ class PlanBuilder:
             rec = {"ad_variant_id": base.ad_id, "element": "creative order", "reference": copy_lines[0] if copy_lines else None,
                    "proposed_change": f"Build a single-change variant that answers: {question}.",
                    "reason": "The client's draft question; test it against the funded version once approved.", "source_id": base.ad_id}
+            rec["brief"] = self._brief(base, ad, question, ["media", "offer", "CTA", "audience"])
             return rec, [question], [f"current {base.ad_id}", f"{base.ad_id} with the change"]
         # 3) peer creative idea
         if peer_ads:
@@ -363,6 +372,7 @@ class PlanBuilder:
                    "reference": line, "proposed_change": f"Test an opening line that borrows the peer's angle (“{line[:90]}”) using only claims the client can offer.",
                    "reason": f"Idea only: {peer['brand']} results are not a like-for-like benchmark for this client's qualifying outcome.",
                    "source_id": peer["ad_id"]}
+            rec["brief"] = self._brief(base, ad, "opening line of the copy", ["media", "offer", "CTA", "audience", "claims the client can support"])
             return rec, ["opening line"], [f"current {base.ad_id} copy", f"{base.ad_id} with peer-inspired opening line"]
         # 4) single copy-line edit on the funded ad
         first = copy_lines[0] if copy_lines else None
@@ -371,7 +381,30 @@ class PlanBuilder:
                "reason": "One controlled copy change is the cleanest way to learn what moves the qualifying outcome.",
                "source_id": base.ad_id}
         self.ref(base.ad_id, f"Current copy opens with “{first}”.")
+        rec["brief"] = self._brief(base, ad, "first line of the copy", ["media", "offer", "CTA", "audience"])
         return rec, ["opening line of the copy"], [f"current {base.ad_id} copy", f"{base.ad_id} with a revised first line"]
+
+    def _brief(self, base: Candidate, ad: dict, change: str, keep: list[str]) -> dict:
+        """A production brief for the creative edit, built only from the delivered ad and its evidence."""
+        m = ad.get("media") or {}
+        fmt = None
+        if m.get("type") == "video":
+            dur = m.get("duration_s")
+            fmt = f"video{f' {dur:g}s' if isinstance(dur, (int, float)) else ''}"
+        elif m.get("type"):
+            fmt = m["type"]
+        if m.get("width") and m.get("height"):
+            fmt = f"{fmt or 'media'} {m['width']}x{m['height']} ({m.get('orientation', '')})".replace(" ()", "")
+        lines = sentences(ad.get("ad_copy") or "")
+        brief = {"base_ad": base.ad_id, "media_file": ad.get("media_path"), "format": fmt,
+                 "current_opening_line": lines[0] if lines else None, "current_cta": ad.get("cta"),
+                 "change_only": change, "keep_unchanged": keep,
+                 "success_check": f"{self._primary_phrase()}, "
+                                  f"read only after outcomes settle",
+                 "guardrail": f"{self.req['secondary_metric'].replace('_', ' ')} {self._op_words()} {self.limit:g}%"}
+        if base.cpo:
+            brief["baseline_cost_per_outcome_usd"] = _num(round(base.cpo, 2))
+        return {k: v for k, v in brief.items() if v is not None}
 
     def _test_topic(self) -> str | None:
         q = self.req["question"]

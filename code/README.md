@@ -8,13 +8,36 @@ it, and proposes creative edits or A/B tests when more evidence would change the
 
 ```bash
 # from the repository root, Python 3.10+
-pip install -r code/requirements.txt        # optional (Pillow); ffprobe optional for video metadata
+pip install -r code/requirements.txt        # optional: Pillow, anthropic; ffmpeg/ffprobe optional for video
 python3 code/main.py                         # writes ./output.csv, code/traces/*, code/evaluation/usage_report.md
 python3 code/evaluation/main.py --samples    # writes code/evaluation/evaluation.md
 ```
 
-One command reproduces `output.csv`: `python3 code/main.py`. A full run takes
-about 2 seconds. Output is deterministic: no model calls, no randomness.
+One command reproduces `output.csv`: `python3 code/main.py`. Without Claude
+credentials a full run takes about 2 seconds, makes no model calls and is fully
+deterministic.
+
+### Optional Claude layer
+
+With `ANTHROPIC_API_KEY` set (and `anthropic` installed), the same command adds a
+Claude pass on top of the finished plans (default `claude-opus-5-5`, adaptive
+thinking, structured JSON output, prompt caching, server-side refusal fallback):
+
+- **Rationale rewrite**: answers the client's question first in plain prose.
+- **Test copy drafts**: a draft variant (opening line, full copy, scene direction)
+  for each proposed single-change test, added to the creative brief.
+- **Visual placement check**: frames from the funded creative (the image, or
+  three frames from the video via ffmpeg) are checked against the placement rule.
+- **Judge**: `code/evaluation/main.py` grades every 10th case for answer quality,
+  grounding, consistency, actionability and clarity.
+
+Safeguards: the model never changes an allocation, amount or metric. Every
+answer goes through a numbers lock (each number must already appear in the
+evidence, and every funded ad must still be named); a failed check, refusal or
+API error keeps the deterministic text. Answers are cached in
+`code/traces/llm_cache/`, so reruns are reproducible and free. Real token counts
+and cost per task go to `evaluation/usage_report.md`. Flags: `--llm auto|on|off`,
+`--model`, `--workers`; evaluator `--judge auto|on|off`, `--judge-every`.
 
 ## Layout
 
@@ -24,9 +47,12 @@ about 2 seconds. Output is deterministic: no model calls, no randomness.
 | `agent/metrics.py` | Picks the authoritative outcome report (latest signed/final report by `as_of`, ignoring dashboard, provisional and partial exports), reads secondary rates, applies the operator |
 | `agent/planner.py` | Builds ad x scope candidates, applies eligibility, caps, ad limits, request terms (shared caps, block bookings, dated contribution terms, minimum outcomes, placement creative requirements) and allocates |
 | `agent/analysis.py` | A/B arm reconstruction, catalog-verified creative diffs, video segment response, breakdowns, reference-benchmark comparability |
-| `agent/report.py` | Writes the eight output columns and the trace for each case |
+| `agent/report.py` | Writes the eight output columns and the trace for each case, including production briefs for creative edits |
+| `agent/llm.py` | Optional Claude client: structured output, disk cache, usage and cost, numbers lock, video frame extraction |
+| `agent/enrich.py` | Optional post-pass: rationale rewrite, test copy drafts, visual placement check |
 | `main.py` | Batch runner |
 | `evaluation/main.py` | Evaluator |
+| `evaluation/judge.py` | Optional Claude judge for the written plan |
 | `traces/` | Per-case tool-call traces for the scored run and the sample run |
 
 ## How the agent decides
@@ -84,6 +110,10 @@ computed from the same evidence:
   the primary metric and secondary limit. When prices are given, it reports the
   two-arm cost plus fees against the post-rollout balance (`fits_budget`), and
   timing against any stated review date (`fits_deadline`).
+- Each creative recommendation carries a production brief: base ad, media file
+  and format, current opening line and CTA, the one element to change, what stays
+  fixed, the success metric and the guardrail. When arm prices are given, the
+  test also states the expected outcomes per arm at the current cost per outcome.
 - Video edits cite the segment window with the strongest CTA response per 100
   playbacks against the opening window (timestamps from the linked original).
 - Peer or reference extracts are checked for brand, qualifying event, measurement
@@ -112,7 +142,7 @@ samples and scores agreement with the worked plans. Results are in
 | Sample unallocated budget | 37 / 37 |
 | Sample completed comparisons analyzed | 37 / 37 |
 | Sample proposed-test presence | 37 / 37 |
-| Model calls / tokens / cost | 0 / 0 / $0.00 |
+| Model calls / tokens / cost (submitted run, no key) | 0 / 0 / $0.00 |
 | Runtime | about 1 second for 500 requests |
 
 ## Submission files
@@ -125,8 +155,9 @@ samples and scores agreement with the worked plans. Results are in
 
 ## Limits and nondeterminism
 
-- None: the same inputs always give the same `output.csv`.
-- Creative inspection is metadata and text based (file names, copy, CTA,
-  segment metrics, ffprobe/Pillow). It does not look at pixels, so placement
-  rules that depend on what a frame shows are matched on the creative's name and
-  copy and flagged in the trace rather than verified visually.
+- Without credentials the same inputs always give the same `output.csv`. With
+  the Claude layer, first-run wording can vary; cached answers make reruns identical.
+  Allocations never depend on the model.
+- Without credentials, creative inspection is metadata and text based (file
+  names, copy, CTA, segment metrics, ffprobe/Pillow), so placement rules are
+  matched on the creative's name and copy. The visual check needs the Claude layer.

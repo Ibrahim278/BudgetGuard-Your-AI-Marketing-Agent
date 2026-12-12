@@ -50,6 +50,11 @@ class Candidate:
     ad_cap_ids: list[str] = field(default_factory=list)
     ad_capacity_units: int | None = None
     blocked: list[str] = field(default_factory=list)
+    unit_value_source: str | None = None
+    block_price: float | None = None
+    creative_match: float | None = None
+    projected_outcomes: int | None = None
+    projected_net: float | None = None
     is_campaign_ad: bool = True
     clicks: int = 0
     impressions: int = 0
@@ -71,13 +76,65 @@ def parse_request_terms(req: dict) -> dict[str, Any]:
     m = re.search(r"at least (\d+) (?:confirmed|qualifying|settled)", q, re.I)
     if m:
         terms["min_outcomes"] = int(m.group(1))
-    m = re.search(MONEY + r"[^.]*?(?:for|per) each arm", q, re.I) or re.search(r"each arm[^.]*?" + MONEY, q, re.I)
+    m = re.search(MONEY + r"[^.]*?(?:for|per) (?:each )?arm", q, re.I) or re.search(r"each arm[^.]*?" + MONEY, q, re.I)
     if m:
         terms["test_arm_cost"] = float(m.group(1).replace(",", ""))
-    m = re.search(MONEY + r"\s*(?:one-time|once|setup|set-up)|(?:setup|set-up|readout|one-time fee)[^.$]*?" + MONEY, q, re.I)
+    m = re.search(r"one-time " + MONEY, q, re.I) or re.search(MONEY + r"\s*(?:one-time|once|setup|set-up)", q, re.I)
     if m:
-        terms["test_fee"] = float((m.group(1) or m.group(2)).replace(",", ""))
+        terms["test_fee"] = float(m.group(1).replace(",", ""))
+    # dated contribution terms: "... published and effective on DATE are $22 per qualifying unit for ad_09 and $25 for ad_11"
+    dated = []
+    for sent in re.split(r"(?<=[.?!])\s+", q):
+        dm = re.search(r"effective on (\d{4}-\d{2}-\d{2})", sent)
+        if dm and "contribution" in sent.lower():
+            vals = {m2.group(2): float(m2.group(1)) for m2 in re.finditer(MONEY + r"[^$]*?\bfor (ad_\d+)", sent)}
+            if vals:
+                dated.append((dm.group(1), vals))
+    if dated:
+        usable = [d for d in dated if d[0] <= req["as_of"]]
+        if usable:
+            terms["unit_values"] = sorted(usable)[-1][1]
+            terms["unit_values_effective"] = sorted(usable)[-1][0]
+        else:
+            terms.pop("unit_values", None)
+            terms["unit_values_not_effective"] = dated
+    # shared cap across several ads
+    sm = re.search(r"shared cap covers ((?:ad_\d+(?:,\s*|\s+and\s+)?)+)", q)
+    if sm:
+        ads = re.findall(r"ad_\d+", sm.group(1))
+        caps = [(m3.group(1), float(m3.group(2).replace(",", ""))) for m3 in
+                re.finditer(r"shared cap published and effective on (\d{4}-\d{2}-\d{2}) (?:was|is) " + MONEY, q)]
+        usable = sorted(c for c in caps if c[0] <= req["as_of"])
+        if usable:
+            terms["shared_cap"] = {"ads": ads, "amount": usable[-1][1], "effective_on": usable[-1][0],
+                                   "superseded": [c for c in usable[:-1]], "future": [c for c in caps if c[0] > req["as_of"]]}
+    rm = re.search(r"requires the shipped creative to use ([^.]+)\.", q)
+    if rm:
+        terms["creative_requirement"] = rm.group(1).strip()
+    if re.search(r"no partial blocks|one complete block|full-budget alternatives|use at most one", q, re.I):
+        terms["block_mode"] = True
+    m = re.search(r"(?:reference extract|[Uu]se) (delivery_\d+)", q)
+    if m:
+        terms["reference_delivery"] = m.group(1)
+    m = re.search(r"test for (ad_\d+) only if the current cohort has a settled count of zero", q)
+    if m:
+        terms["zero_count_test_ad"] = m.group(1)
     return terms
+
+
+STOP = set("the a an to use of and or with for in on its this that creative copy".split())
+
+
+def creative_match_score(requirement: str, ad: dict) -> float:
+    """Share of the requirement's content words visible in the creative's media name and copy."""
+    words = [w for w in re.findall(r"[a-z0-9]+", requirement.lower()) if w not in STOP]
+    if not words:
+        return 1.0
+    hay = " ".join([(ad.get("media_path") or "").lower().replace("-", " ").replace("/", " "),
+                    (ad.get("ad_copy") or "").lower(), (ad.get("cta") or "").lower()])
+    hay_words = set(re.findall(r"[a-z0-9]+", hay))
+    hit = sum(1 for w in words if w in hay_words or any(h.startswith(w[:5]) for h in hay_words if len(w) > 5))
+    return hit / len(words)
 
 
 def _limit_for(limits: list[dict], ad_id: str, as_of: str) -> tuple[float | None, int | None, list[str]]:
@@ -170,6 +227,19 @@ class Planner:
         if c.unit_value is not None and outcome is not None:
             c.net_value = outcome * (c.unit_value - self.incentive) - spend
         c.ad_cap, c.ad_capacity_units, c.ad_cap_ids = _limit_for(limits, ad_id, self.as_of)
+        active = [l for l in limits if l["limit_id"] in c.ad_cap_ids]
+        for l in active:
+            cm = re.search(r"[Cc]ontribution (?:is )?" + MONEY, l["reason"])
+            if cm:
+                c.unit_value = float(cm.group(1))
+                c.unit_value_source = l["limit_id"]
+            if re.search(r"indivisible|full \$?[\d.]+ booking|no partial", l["reason"], re.I):
+                c.block_price = l["max_spend_usd"]
+        if c.unit_value is not None and outcome is not None:
+            c.net_value = outcome * (c.unit_value - self.incentive) - spend
+        req_text = self.terms.get("creative_requirement")
+        if req_text:
+            c.creative_match = creative_match_score(req_text, ad)
         # blocking reasons
         if not c.is_campaign_ad:
             c.blocked.append("peer or other-campaign ad")
@@ -203,7 +273,28 @@ class Planner:
             return 1.0 / c.cpo
         return 0.0
 
+    def apply_case_rules(self, candidates: list[Candidate]) -> None:
+        """Rules that need the whole candidate set (creative requirement)."""
+        if self.terms.get("creative_requirement"):
+            scores = [c.creative_match or 0 for c in candidates if c.is_campaign_ad]
+            best = max(scores, default=0)
+            for c in candidates:
+                if c.is_campaign_ad and (c.creative_match or 0) < best - 1e-9:
+                    c.blocked.append("creative does not match the placement requirement")
+        if self.terms.get("block_mode"):
+            for c in candidates:
+                price = c.block_price if c.block_price is not None else c.ad_cap
+                if price is None or c.outcome is None or not c.spend:
+                    continue
+                c.block_price = price
+                c.projected_outcomes = int(math.floor(price * c.outcome / c.spend + 1e-9))
+                if c.unit_value is not None:
+                    c.projected_net = round(c.projected_outcomes * (c.unit_value - self.incentive) - price, 2)
+
     def allocate(self, candidates: list[Candidate]) -> tuple[list[dict], float]:
+        self.apply_case_rules(candidates)
+        if self.terms.get("block_mode"):
+            return self._allocate_block(candidates)
         fundable = [c for c in candidates if c.fundable]
         if self.objective == "net_value":
             fundable = [c for c in fundable if c.net_value is None or c.net_value > 0]
@@ -211,6 +302,8 @@ class Planner:
         remaining = self.budget
         scope_room: dict[str, float] = {}
         allocations = []
+        shared = self.terms.get("shared_cap")
+        shared_room = shared["amount"] if shared else None
         for c in fundable:
             if remaining <= 0:
                 break
@@ -221,10 +314,39 @@ class Planner:
                 amount = min(amount, float(c.ad_cap))
             if c.ad_capacity_units is not None and c.cpo:
                 amount = min(amount, c.ad_capacity_units * c.cpo)
+            if shared and c.ad_id in shared["ads"]:
+                amount = min(amount, shared_room)
             amount = math.floor(amount + 1e-9)
             if amount <= 0:
                 continue
+            if shared and c.ad_id in shared["ads"]:
+                shared_room -= amount
             allocations.append({"candidate": c, "amount": amount})
             scope_room[c.scope_id] = room - amount
             remaining -= amount
         return allocations, remaining
+
+    def _allocate_block(self, candidates: list[Candidate]) -> tuple[list[dict], float]:
+        """Book at most one indivisible block at its signed price."""
+        options = []
+        for c in candidates:
+            if not c.fundable or c.block_price is None or c.projected_outcomes is None:
+                continue
+            cap = c.scope["max_spend_usd"]
+            if c.block_price > self.budget + 1e-9 or (cap is not None and c.block_price > cap + 1e-9):
+                c.blocked.append("block price exceeds budget or scope cap")
+                continue
+            if self.objective == "net_value":
+                if c.projected_net is None or c.projected_net <= 0:
+                    continue
+                key = (c.projected_net, c.projected_outcomes)
+            else:
+                key = (c.projected_outcomes, -c.block_price)
+            options.append((key, c))
+        if not options:
+            return [], self.budget
+        options.sort(key=lambda kc: (kc[0], kc[1].ad_id), reverse=True)
+        best = options[0][1]
+        amount = float(best.block_price)
+        amount = int(amount) if amount.is_integer() else round(amount, 2)
+        return [{"candidate": best, "amount": amount}], self.budget - amount

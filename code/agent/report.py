@@ -298,6 +298,10 @@ class PlanBuilder:
         return names
 
     def _test_base_candidate(self) -> Candidate | None:
+        if self.zero_rule and self.zero_rule["settled_zero"]:
+            zs = [c for c in self.cands if c.ad_id == self.zero_rule["ad"] and c.scope["eligible"] == 1]
+            if zs:
+                return zs[0]
         if self.allocs:
             return self.allocs[0]["candidate"]
         zero_ad = self.p.terms.get("zero_count_test_ad")
@@ -421,6 +425,25 @@ class PlanBuilder:
             elif comp["status"] == "proposed" and "fits_budget" in comp:
                 parts.append(f"The proposed test costs {_money(comp['estimated_cost_usd'])} against {_money(comp['available_for_test_usd'])} left, so it "
                              f"{'fits' if comp['fits_budget'] else 'does not fit'} the budget.")
+        for a in getattr(self, "analyzed", []):
+            for arm in a["arms"]:
+                if arm["pending"]:
+                    pend = [c for c in self.cands if c.ad_id in arm["ads"] and c.secondary_settles]
+                    when = fmt_date(pend[0].secondary_settles) if pend else "a later report"
+                    parts.append(f"{arm['arm_id']} ({', '.join(arm['ads'])}) is not settled at cutoff ({when}), so its edit "
+                                 f"cannot be applied yet; fund it only if it clears the {lim} limit once reported.")
+        if re.search(r"disagree|deck|ranks|credits|install chart|looks stronger|highest|most installs|volume", self.req["question"], re.I):
+            elig = [c for c in self.cands if c.is_campaign_ad and c.funnel]
+            if elig:
+                fk = max(elig[0].funnel, key=lambda k: elig[0].funnel[k])
+                lead_f = max(elig, key=lambda c: c.funnel.get(fk, 0))
+                with_out = [c for c in elig if c.outcome is not None]
+                if with_out:
+                    lead_o = max(with_out, key=lambda c: c.outcome)
+                    parts.append(f"On {fk.replace('_', ' ')} the leader is {lead_f.ad_id} in {lead_f.scope.get('region')} "
+                                 f"({lead_f.funnel.get(fk)}), but the plan is judged on settled {_event_words(self.req['success_event'])}: "
+                                 f"that cohort has {lead_f.outcome if lead_f.outcome is not None else 'no settled'} versus "
+                                 f"{lead_o.outcome} for {lead_o.ad_id} in {lead_o.scope.get('region')} ({scope_label(lead_o.scope)}), and only eligible scopes passing the limit can be funded.")
         if self.zero_rule:
             z = self.zero_rule
             parts.append(f"{z['ad']} settled count is {z['status']}, so the follow-up test is {'recommended' if z['settled_zero'] else 'not triggered'}.")

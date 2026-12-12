@@ -57,7 +57,33 @@ def main() -> None:
     (HERE / "traces").mkdir(exist_ok=True)
     with open(HERE / "traces" / f"{Path(a.requests).stem}_run_stats.json", "w") as fh:
         json.dump(stats, fh, indent=2)
+    if Path(a.requests).name == "marketing_requests.csv":
+        write_usage_report(stats, HERE / "evaluation" / "usage_report.md")
     print(json.dumps(stats))
+
+
+def write_usage_report(stats: dict, path: Path) -> None:
+    n = stats["requests"]
+    path.write_text(f"""# Token usage and cost report
+
+Run: final full-dataset run that produced the submitted `output.csv`
+(`python3 code/main.py`, {n} requests from `dataset/marketing_requests.csv`, {stats['seconds']} s wall time).
+
+| Provider | Model | Model calls | Input tokens | Output tokens | Total tokens | Estimated cost (USD) |
+| --- | --- | --- | --- | --- | --- | --- |
+| none (deterministic tools + rule-based planner) | n/a | {stats['model_calls']} | {stats['input_tokens']} | {stats['output_tokens']} | {stats['input_tokens'] + stats['output_tokens']} | 0.00 |
+| **Total** | | **{stats['model_calls']}** | **{stats['input_tokens']}** | **{stats['output_tokens']}** | **{stats['input_tokens'] + stats['output_tokens']}** | **0.00** |
+
+- Requests in the run: {n}
+- Average tokens per request: {(stats['input_tokens'] + stats['output_tokens']) / max(n, 1):.1f}
+- Estimated cost per request: $0.00
+
+The agent calls no language model. Evidence retrieval, metric reconstruction,
+allocation, comparison analysis, creative inspection (ffprobe/Pillow metadata,
+catalog diffs, video segment metrics) and the written rationale are all
+produced by deterministic Python, so the run is fully reproducible and has no
+token cost. The evaluator is also deterministic and makes no model calls.
+""", encoding="utf-8")
 
 
 if __name__ == "__main__":

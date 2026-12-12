@@ -1,17 +1,36 @@
 {
   "requests": 37,
-  "seconds": 0.36,
-  "llm": "no ANTHROPIC_API_KEY in the environment",
-  "model": null,
-  "model_calls": 0,
+  "seconds": 46.52,
+  "llm": "enabled (claude-opus-5-5, effort medium)",
+  "model": "claude-opus-5-5",
+  "model_calls": 44,
   "cached_answers": 0,
   "errors": 0,
   "refusals": 0,
-  "rejected_answers": 0,
-  "input_tokens": 0,
-  "output_tokens": 0,
+  "rejected_answers": 3,
+  "input_tokens": 104681,
+  "output_tokens": 33209,
   "cache_creation_input_tokens": 0,
   "cache_read_input_tokens": 0,
-  "cost_usd": 0.0,
-  "by_task": {}
+  "cost_usd": 1.0829,
+  "by_task": {
+    "rationale": {
+      "calls": 37,
+      "input_tokens": 99046,
+      "output_tokens": 28270,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "rejected": 1,
+      "cost_usd": 0.9616
+    },
+    "creative_copy": {
+      "calls": 7,
+      "input_tokens": 5635,
+      "output_tokens": 4939,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "rejected": 2,
+      "cost_usd": 0.1213
+    }
+  }
 }

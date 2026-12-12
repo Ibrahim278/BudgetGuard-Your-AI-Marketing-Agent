@@ -75,6 +75,7 @@ class PlanBuilder:
 
         metrics = self._decision_metrics()
         comparisons, creative = self._comparisons_and_creative()
+        self._creative_out = creative
         self._allocation_refs()
         rationale = self._rationale(comparisons)
         allocations_json = [{"ad_variant_id": a["candidate"].ad_id, "scope": {"scope_id": a["candidate"].scope_id},
@@ -91,7 +92,30 @@ class PlanBuilder:
         }
         self.trace.log("final_plan", {"budget": self.p.budget}, [a["ad_variant_id"] for a in allocations_json],
                        note=f"unallocated {remaining}")
-        return {"row": row, "trace": self._trace_dict()}
+        return {"row": row, "trace": self._trace_dict(), "llm_context": self._llm_context()}
+
+    def _llm_context(self) -> dict:
+        """What the optional model layer may see: the request, the computed plan and the creatives' text."""
+        ads = {}
+        for rec in getattr(self, "_creative_out", []) or []:
+            a = self.t.s.ads.get(rec.get("ad_variant_id")) or {}
+            if a:
+                ads[a["ad_id"]] = {"copy": a.get("ad_copy"), "cta": a.get("cta"), "brand": a.get("brand"),
+                                   "media_path": a.get("media_path")}
+        req_text = self.p.terms.get("creative_requirement")
+        visual = None
+        if req_text and self.allocs:
+            fc = self.allocs[0]["candidate"]
+            a = self.t.s.ads.get(fc.ad_id) or {}
+            if a.get("media_path"):
+                visual = {"ad_id": fc.ad_id, "requirement": req_text,
+                          "media_abs": str(self.t.s.root / a["media_path"])}
+        return {"question": self.req["question"], "objective": self.req["objective"],
+                "brand": self.brief["brand"] if self.brief else None,
+                "primary": self._primary_phrase(),
+                "guardrail": f"{self.req['secondary_metric'].replace('_', ' ')} {self._op_words()} {self.limit:g}%",
+                "budget_usd": self.p.budget, "funded_ads": [a["candidate"].ad_id for a in self.allocs],
+                "creative_ads": ads, "visual_check": visual}
 
     # ------------------------------------------------------------------
     def _case_detail(self) -> str:

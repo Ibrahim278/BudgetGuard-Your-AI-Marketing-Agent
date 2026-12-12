@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any
 
@@ -284,6 +285,15 @@ class PlanBuilder:
             if not test["fits_budget"]:
                 test["shortfall_usd"] = _num(est - self.remaining)
                 test["affordable_per_arm_usd"] = _num(max(self.remaining - fee, 0) / 2)
+        if not arm_cost and base.cpo:
+            # no price in the brief: size each arm to read a difference, from the observed cost per outcome
+            target = 20
+            per_arm = math.ceil(target * base.cpo)
+            lag = self._settle_lag(base)
+            test["sizing"] = {"min_outcomes_per_arm": target, "per_arm_usd": per_arm,
+                              "basis": f"{target} outcomes at the observed {_money(base.cpo)} per outcome",
+                              "readout_after_days": 1 + lag,
+                              "covered_by_unallocated": bool(self.remaining + 1e-9 >= 2 * per_arm)}
         review = self._review_date()
         if review:
             lag = self._settle_lag(base)
@@ -624,7 +634,11 @@ class PlanBuilder:
             n, d = c.secondary_num, c.secondary_den
             tol = int(self.limit * d // 100) if self.op == "<=" else int((self.limit * d - 1e-9) // 100)
             span = f" from {c.window_days} days of reports" if c.window_days else ""
-            out.append(f"What would change the plan: {c.ad_id} stays funded while its {self.req['secondary_metric'].replace('_', ' ')} "
+            ddays = len({d["delivery_date"] for d in c.deliveries})
+            if ddays and ddays <= 3:
+                span += f", and only {ddays} day{'s' if ddays > 1 else ''} of delivery"
+            lead = "What would change the plan: " if not out else "Likewise, "
+            out.append(f"{lead}{c.ad_id} stays funded while its {self.req['secondary_metric'].replace('_', ' ')} "
                        f"holds at {tol} of {d} or fewer (now {n}{span}); recheck before scaling, since a larger spend may not repeat "
                        f"the observed cost per outcome.")
         pending = [c for c in self.cands if c.is_campaign_ad and c.scope["eligible"] == 1 and c.secondary_settles
@@ -709,6 +723,10 @@ class PlanBuilder:
         for comp in comparisons:
             if comp["status"] == "analyzed":
                 parts.append(f"{comp['comparison_id']} {'isolates ' + comp['varied'][0] if comp['isolates_single_element'] else 'changed ' + ', '.join(comp['varied']) + ', so only the full ad gets credit'}.")
+            elif comp["status"] == "proposed" and "sizing" in comp:
+                z = comp["sizing"]
+                parts.append(f"Size the proposed test at about {_money(z['per_arm_usd'])} per arm ({z['basis']}) and read it "
+                             f"{z['readout_after_days']} days after launch, once outcomes settle.")
             elif comp["status"] == "proposed" and "fits_budget" in comp:
                 parts.append(f"The proposed test costs {_money(comp['estimated_cost_usd'])} against {_money(comp['available_for_test_usd'])} left, so it "
                              f"{'fits' if comp['fits_budget'] else 'does not fit'} the budget.")

@@ -46,6 +46,8 @@ Verdict rule: any Decision failure, a funded variant outside the limit, or post-
 
 ## Model judge
 
+> **Note:** these scores come from the previous version of the agent (PR 8, the same allocations, before the last rationale and test-sizing fixes). The judge could not be rerun on the current output because the API credit ran out. The scores are advisory; every verdict above comes from the deterministic checks, which were rerun on the current output.
+
 Claude (claude-opus-5-5) graded 50 cases (every 10th case_id) on a 1 to 5 scale. Calls 19, reused from cache 31, errors 0, cost $0.5417. These scores are advisory; the verdicts above come from the deterministic checks.
 
 | answers_question | grounded | consistent | actionable | clarity |

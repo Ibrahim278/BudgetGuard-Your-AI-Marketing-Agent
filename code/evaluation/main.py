@@ -307,7 +307,8 @@ def contract_checks(output: Path, requests: Path) -> list[tuple[str, bool]]:
             ("JSON cells compact single-line", all("\n" not in r[k] for r in rows for k in r if k.endswith("_json")))]
 
 
-def write_report(results: list[dict], contract: list, gold: dict | None, sample_results: list[dict] | None, path: Path) -> None:
+def write_report(results: list[dict], contract: list, gold: dict | None, sample_results: list[dict] | None, path: Path,
+                 judge_lines: list[str] | None = None) -> None:
     v = Counter(r["verdict"] for r in results)
     fails = Counter((c[0], c[1]) for r in results for c in r["checks"] if not c[2])
     lines = ["# SpendGuard evaluation report", "",
@@ -345,6 +346,7 @@ def write_report(results: list[dict], contract: list, gold: dict | None, sample_
                   f"- Proposed-test presence matches: {gold['proposed_match']}/{gold['cases']}", ""]
         sv = Counter(r["verdict"] for r in sample_results or [])
         lines += [f"- Evaluator verdicts on the sample run: PASS {sv.get('PASS', 0)}, PASS_WITH_WARNINGS {sv.get('PASS_WITH_WARNINGS', 0)}, FAIL {sv.get('FAIL', 0)}", ""]
+    lines += judge_lines or []
     lines += ["## Verdict per scored case", "", "| case_id | verdict | evidence | reasoning | decision | notes |", "| --- | --- | --- | --- | --- | --- |"]
     for r in results:
         area = {}
@@ -363,6 +365,9 @@ def main() -> None:
     ap.add_argument("--traces", default=str(CODE / "traces" / "marketing_requests_traces.jsonl"))
     ap.add_argument("--samples", action="store_true", help="also run the agent on the sample requests and grade against gold")
     ap.add_argument("--report", default=str(HERE / "evaluation.md"))
+    ap.add_argument("--judge", choices=["auto", "on", "off"], default="auto",
+                    help="Claude judge for the written plan (auto: only when credentials are present)")
+    ap.add_argument("--judge-every", type=int, default=10, help="grade every Nth case_id")
     a = ap.parse_args()
     results = run_eval(Path(a.requests), Path(a.output), Path(a.traces))
     contract = contract_checks(Path(a.output), Path(a.requests))
@@ -373,7 +378,15 @@ def main() -> None:
                         "--out", str(sample_out)], check=True, capture_output=True)
         gold = gold_agreement(sample_out, DATA / "sample_output.csv")
         sample_results = run_eval(DATA / "sample_marketing_requests.csv", sample_out, CODE / "traces" / "sample_marketing_requests_traces.jsonl")
-    write_report(results, contract, gold, sample_results, Path(a.report))
+    from judge import judge_cases, judge_section
+    from agent.llm import LLM
+    jl = LLM(mode=a.judge, cache_dir=CODE / "traces" / "llm_cache")
+    graded = []
+    if jl.enabled:
+        reqs = {r["case_id"]: r for r in csv.DictReader(open(a.requests, encoding="utf-8"))}
+        rows = {r["case_id"]: r for r in csv.DictReader(open(a.output, encoding="utf-8"))}
+        graded = judge_cases(jl, reqs, rows, a.judge_every)
+    write_report(results, contract, gold, sample_results, Path(a.report), judge_section(jl, graded))
     v = Counter(r["verdict"] for r in results)
     print(json.dumps({"verdicts": v, "contract": contract, "gold": {k: gold[k] for k in gold if k != "detail"} if gold else None}, default=str))
 

@@ -1,7 +1,7 @@
 # Token usage and cost report
 
 Run: final full-dataset run that produced the submitted `output.csv`
-(`python3 code/main.py`, 500 requests from `dataset/marketing_requests.csv`, 3.01 s wall time).
+(`python3 code/main.py`, 500 requests from `dataset/marketing_requests.csv`, 1.3 s wall time).
 
 | Provider | Model | Model calls | Input tokens | Output tokens | Total tokens | Estimated cost (USD) |
 | --- | --- | --- | --- | --- | --- | --- |

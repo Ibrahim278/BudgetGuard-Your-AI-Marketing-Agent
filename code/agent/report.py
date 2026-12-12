@@ -215,6 +215,14 @@ class PlanBuilder:
                               "status": zc[0].outcome if zc else "not settled"}
         else:
             self.zero_rule = None
+        req_text = self.p.terms.get("creative_requirement")
+        if req_text and self.allocs:
+            fc = self.allocs[0]["candidate"]
+            fad = self.t.inspect_creative(fc.ad_id)
+            creative.append({"ad_variant_id": fc.ad_id, "element": "approved creative", "reference": fad.get("media_path"),
+                             "proposed_change": f"Keep as delivered: the {req_text} must stay visible, with the current copy and CTA \u201c{fad.get('cta')}\u201d.",
+                             "reason": "The placement review requires it; variants without it are excluded.", "source_id": fc.ad_id})
+            self.ref(fc.ad_id, f"{fc.ad_id} media {fad.get('media_path')} matches the placement requirement '{req_text}'.")
         base = self._test_base_candidate()
         if base is None or not wants_test:
             return comps, creative
@@ -329,7 +337,16 @@ class PlanBuilder:
                    "source_id": s["segment_report_id"]}
             return rec, ["opening scene"], [f"current {base.ad_id} opening", f"{base.ad_id} opening on {ref}"]
         # 2) a draft creative question stated in the request
+        topic = self._test_topic()
         dq = re.search(r"draft creative question is [‘'\"]([^’'\"]+)[’'\"]", q)
+        if not dq and topic:
+            copy_lines = sentences(ad.get("ad_copy") or "")
+            rec = {"ad_variant_id": base.ad_id, "element": topic, "reference": copy_lines[0] if copy_lines else None,
+                   "proposed_change": f"Make one variant of {base.ad_id} that changes only the {topic}; keep media, offer, CTA and audience as delivered.",
+                   "reason": f"The request asks whether the {topic} moves {_event_words(self.req['success_event'])}; a single-change arm isolates it.",
+                   "source_id": base.ad_id}
+            self.ref(base.ad_id, f"Current {base.ad_id} copy opens with \u201c{copy_lines[0] if copy_lines else ''}\u201d; CTA {ad.get('cta')}.")
+            return rec, [topic], [f"current {base.ad_id}", f"{base.ad_id} with the {topic} change"]
         copy_lines = sentences(ad.get("ad_copy") or "")
         if dq:
             question = dq.group(1).rstrip("?")
@@ -355,6 +372,134 @@ class PlanBuilder:
                "source_id": base.ad_id}
         self.ref(base.ad_id, f"Current copy opens with “{first}”.")
         return rec, ["opening line of the copy"], [f"current {base.ad_id} copy", f"{base.ad_id} with a revised first line"]
+
+    def _test_topic(self) -> str | None:
+        q = self.req["question"]
+        pats = [r"(text-only) A/B test for the ([\w -]+?)\.", r"test that gives buyers (a [\w -]+?) earlier",
+                r"whether (a [\w -]+?) helps", r"test(?:s)? whether (a [\w -]+?) makes", r"surfaces (the [\w -]+?) before",
+                r"test of the (sentence about [\w -]+?)(?: and|\.)", r"(opening line)", r"(model-check opening)"]
+        for pt in pats:
+            m = re.search(pt, q, re.I)
+            if m:
+                return " ".join(g for g in m.groups() if g).strip()
+        return None
+
+    # ------------------------------------------------------------------
+    def _answers(self, comparisons: list[dict]) -> list[str]:
+        """Direct answers to the recurring question types, computed from the evidence."""
+        q = self.req["question"]
+        out: list[str] = []
+        lim = self.limit
+        sec = self.req["secondary_metric"].replace("_", " ")
+        funded = [a["candidate"] for a in self.allocs]
+        # cushion to the limit
+        if re.search(r"cushion|percentage-point|how close|gap", q, re.I):
+            for c in funded:
+                if c.secondary_rate is not None:
+                    gap = (lim - c.secondary_rate) if self.op in ("<=", "<") else (c.secondary_rate - lim)
+                    out.append(f"{c.ad_id} in {c.scope.get('region')} sits at {_r2(c.secondary_rate)}%, {abs(_r2(gap))} points "
+                               f"{'inside' if gap >= 0 else 'outside'} the {lim:g}% limit.")
+        # one-more-failure stress test / tolerable failures
+        if re.search(r"one additional|second (?:return|substitution|failure|cancel)|stress|tolerate|largest number of|one of the currently verified|were reversed", q, re.I):
+            for c in funded or [x for x in self.cands if x.scope["eligible"] == 1 and x.secondary_den][:1]:
+                if c.secondary_num is None or not c.secondary_den:
+                    continue
+                n, d = c.secondary_num, c.secondary_den
+                if self.op in ("<=", "<"):
+                    worse = 100.0 * (n + 1) / d
+                    tol = int(lim * d // 100) if self.op == "<=" else int((lim * d - 1e-9) // 100)
+                    out.append(f"Stress test for {c.ad_id}: {n + 1} of {d} would be {worse:.2f}%, which "
+                               f"{'still meets' if worse <= lim + 1e-9 else 'breaks'} the {lim:g}% limit; the cohort tolerates at most {tol} of {d}.")
+                else:
+                    worse = 100.0 * (n - 1) / d
+                    out.append(f"Stress test for {c.ad_id}: one fewer success gives {n - 1} of {d} = {worse:.2f}%, which "
+                               f"{'still meets' if worse >= lim - 1e-9 else 'falls below'} the {lim:g}% floor.")
+                if c.unit_value is not None and re.search(r"reversed|dollar impact", q, re.I):
+                    out.append(f"Reversing one credited order for {c.ad_id} costs {_money(c.unit_value - self.p.incentive)} of net value.")
+        # per $100 / per dollar
+        if re.search(r"per \$100", q):
+            for c in sorted(funded, key=lambda c: -(c.outcome or 0) / (c.spend or 1)):
+                out.append(f"{c.ad_id} in {c.scope.get('region')}: {100.0 * c.outcome / c.spend:.2f} outcomes per $100 of observed spend.")
+        if re.search(r"per dollar", q, re.I) and self.req["objective"] == "net_value":
+            for c in sorted(funded, key=lambda c: -(c.net_value or 0) / (c.spend or 1)):
+                out.append(f"{c.ad_id} in {c.scope.get('region')}: {_money(c.net_value / c.spend)} net contribution per observed ad dollar.")
+        # conversion rates from funnel to outcome
+        if re.search(r"share of .*(?:starts|reached)|attendance rate|reached delivery", q, re.I):
+            for c in funded:
+                if c.funnel and c.outcome is not None:
+                    k, v = max(c.funnel.items(), key=lambda kv: kv[1])
+                    out.append(f"{c.ad_id} in {c.scope.get('region')}: {c.outcome} of {v} {k.replace('_', ' ')} ({100.0 * c.outcome / v:.2f}%) reached the qualifying outcome.")
+        # combined figure across funded cohorts
+        if re.search(r"combined|one cost-per|single figure", q, re.I) and len(funded) > 1:
+            sp = sum(c.spend for c in funded)
+            oc = sum(c.outcome or 0 for c in funded)
+            nn = sum(c.secondary_num or 0 for c in funded)
+            dd = sum(c.secondary_den or 0 for c in funded)
+            out.append(f"Combined across the funded cohorts: {oc} outcomes on {_money(sp)} ({_money(sp / oc) if oc else 'n/a'} each), "
+                       f"{sec} {nn} of {dd}{f' ({100.0 * nn / dd:.2f}%)' if dd else ''}.")
+        # spare room if more money arrives
+        if re.search(r"another dollar|still have room|could still expand|new money|absorb the unused|reopen", q, re.I):
+            used: dict[str, float] = {}
+            for a in self.allocs:
+                used[a["candidate"].scope_id] = used.get(a["candidate"].scope_id, 0) + a["amount"]
+            for c in funded:
+                cap = c.scope["max_spend_usd"]
+                lim_ad = c.ad_cap
+                room = min(x for x in [cap - used[c.scope_id] if cap is not None else float("inf"),
+                                        lim_ad - used[c.scope_id] if lim_ad is not None else float("inf")])
+                out.append(f"{c.ad_id} in {c.scope.get('region')} {'is at its cap' if room <= 0 else f'could take {_money(room)} more'}.")
+            closed = [c for c in self.cands if c.is_campaign_ad and c.scope["eligible"] == 1 and c.cpo and
+                      ("scope has no spend room" in c.blocked or "ad-specific limit is $0" in c.blocked)]
+            for c in sorted(closed, key=lambda c: c.cpo)[:1]:
+                out.append(f"Ask to reopen {c.ad_id} in {c.scope.get('region')}: it cost {_money(c.cpo)} per outcome historically but has no room today.")
+        # minimum-outcome rule
+        mo = self.p.terms.get("min_outcomes")
+        if mo:
+            unproven = sorted({c.ad_id for c in self.cands if c.is_campaign_ad and c.scope["eligible"] == 1 and c.outcome is not None and c.outcome < mo})
+            if unproven:
+                out.append(f"Unproven under the {mo}-outcome rule: {', '.join(unproven)}; they get no money today.")
+        # A/B report questions
+        for a in getattr(self, "analyzed", []):
+            arms = a["arms"]
+            if len(arms) < 2:
+                continue
+            ctrl, trt = arms[0], arms[-1]
+            if ctrl["cpo"] and trt["cpo"]:
+                change = 100.0 * (ctrl["cpo"] - trt["cpo"]) / ctrl["cpo"]
+                lift = (100.0 * (trt["outcomes"] - ctrl["outcomes"]) / ctrl["outcomes"]) if ctrl["outcomes"] else None
+                what = a["varied"][0] if a["isolated"] else " + ".join(a["varied"])
+                claim = (f"{a['comparison_id']}: the {what} moved cost per outcome from {_money(ctrl['cpo'])} to {_money(trt['cpo'])} "
+                         f"({abs(change):.1f}% {'cheaper' if change >= 0 else 'more expensive'})" + (f" and outcomes {lift:+.1f}%" if lift is not None else "") +
+                         (" with spend held equal" if abs(ctrl["spend"] - trt["spend"]) < 0.01 else "") + ".")
+                if not a["isolated"]:
+                    claim += " Several elements changed, so only the full treatment ad can take the credit."
+                out.append(claim)
+            if re.search(r"apply the proposed creative edit|before the next flight|can we claim|carry(?:ied)? forward", q, re.I):
+                ready = trt["meets_limit"] and trt["cpo"] is not None and (ctrl["cpo"] is None or trt["cpo"] <= ctrl["cpo"])
+                if trt["pending"]:
+                    out.append(f"Not yet: the treatment arm still has {', '.join(trt['pending'][:2])} at the cutoff, so the edit cannot go into the next flight on this evidence.")
+                elif ready:
+                    repeat = sorted({scope_label(c.scope) for c in self.cands if c.is_campaign_ad and c.scope["eligible"] == 1
+                                     and any(ad in ctrl["ads"] + trt["ads"] for ad in [c.ad_id]) and not ("scope not eligible" in c.blocked)})
+                    out.append(f"Yes: the treatment cleared the {lim:g}% limit and was cheaper" +
+                               (f"; repeat it where it is eligible: {', '.join(repeat)}." if repeat else "."))
+                else:
+                    out.append("No: the treatment did not beat the control inside the secondary limit.")
+        # peer engagement target
+        if self.reference and re.search(r"engagement target|benchmark", q, re.I):
+            r = self.reference
+            if r.get("impressions"):
+                ctr = 100.0 * r["clicks"] / r["impressions"]
+                own = [c for c in funded if c.impressions]
+                own_txt = "; ".join(f"{c.ad_id} {100.0 * c.clicks / c.impressions:.2f}%" for c in own)
+                out.append(f"{r['delivery_id']} shows a {ctr:.2f}% click-through rate" + (f" versus {own_txt} for the funded client ad" if own_txt else "") +
+                           f", but it is {'usable' if r['usable'] else 'not usable'} as a target: " +
+                           ("; ".join(x.rstrip(".") for x in r["reasons"][:3]) if r["reasons"] else "same goal, audience and window") + ".")
+        # placement review: what to keep visible
+        req_text = self.p.terms.get("creative_requirement")
+        if req_text and funded:
+            out.append(f"Keep the approved {req_text} visible in {funded[0].ad_id}; other variants do not match the placement requirement.")
+        return out
 
     def _review_date(self) -> str | None:
         q = self.req["question"]
@@ -384,7 +529,7 @@ class PlanBuilder:
 
     # ------------------------------------------------------------------
     def _rationale(self, comparisons: list[dict]) -> str:
-        parts = []
+        parts = self._answers(comparisons)
         lim = f"{self.limit:g}%"
         sec = self.req["secondary_metric"].replace("_", " ")
         for a in self.allocs:
@@ -425,20 +570,13 @@ class PlanBuilder:
             elif comp["status"] == "proposed" and "fits_budget" in comp:
                 parts.append(f"The proposed test costs {_money(comp['estimated_cost_usd'])} against {_money(comp['available_for_test_usd'])} left, so it "
                              f"{'fits' if comp['fits_budget'] else 'does not fit'} the budget.")
-        for a in getattr(self, "analyzed", []):
-            for arm in a["arms"]:
-                if arm["pending"]:
-                    pend = [c for c in self.cands if c.ad_id in arm["ads"] and c.secondary_settles]
-                    when = fmt_date(pend[0].secondary_settles) if pend else "a later report"
-                    parts.append(f"{arm['arm_id']} ({', '.join(arm['ads'])}) is not settled at cutoff ({when}), so its edit "
-                                 f"cannot be applied yet; fund it only if it clears the {lim} limit once reported.")
         if re.search(r"disagree|deck|ranks|credits|install chart|looks stronger|highest|most installs|volume", self.req["question"], re.I):
             elig = [c for c in self.cands if c.is_campaign_ad and c.funnel]
             if elig:
                 fk = max(elig[0].funnel, key=lambda k: elig[0].funnel[k])
                 lead_f = max(elig, key=lambda c: c.funnel.get(fk, 0))
                 with_out = [c for c in elig if c.outcome is not None]
-                if with_out:
+                if with_out and max(with_out, key=lambda c: c.outcome) is not lead_f:
                     lead_o = max(with_out, key=lambda c: c.outcome)
                     parts.append(f"On {fk.replace('_', ' ')} the leader is {lead_f.ad_id} in {lead_f.scope.get('region')} "
                                  f"({lead_f.funnel.get(fk)}), but the plan is judged on settled {_event_words(self.req['success_event'])}: "
@@ -451,7 +589,7 @@ class PlanBuilder:
             parts.append(f"Leave {_money(self.remaining)} unallocated: no further placement has eligible room backed by settled evidence inside the limit.")
         if not self.allocs:
             parts.insert(0, "Hold the budget.")
-        return " ".join(parts)
+        return " ".join(dict.fromkeys(parts))
 
     def _trace_dict(self) -> dict:
         return {"case_id": self.req["case_id"], "as_of": self.req["as_of"], "terms": self.p.terms,

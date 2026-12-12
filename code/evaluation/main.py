@@ -233,6 +233,16 @@ def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: 
     chk("Decision", "no qualifying option with room left unfunded", not skipped, ", ".join(skipped[:3]))
     chk("Decision", "rationale present and cites the limit", bool(row["rationale"].strip()) and (f"{limit:g}%" in row["rationale"] or not allocs))
 
+    # question-specific asks must be answered in the rationale
+    intents = [(r"cushion|percentage-point|how close", r"points (inside|outside)"),
+               (r"per \$100", r"per \$100"),
+               (r"one additional|second (?:return|substitution)|stress|tolerate|one of the currently verified", r"[Ss]tress test|tolerates"),
+               (r"apply the proposed creative edit", r"^(?:.*)(Yes:|No:|Not yet:)"),
+               (r"engagement target", r"click-through rate"),
+               (r"at least \d+ confirmed outcomes", r"Unproven|Fund|Hold")]
+    for qpat, apat in intents:
+        if re.search(qpat, req["question"], re.I):
+            chk("Reasoning", f"rationale answers the '{qpat.split('|')[0]}' ask", re.search(apat, row["rationale"]))
     fails = [c for c in checks if not c[2]]
     critical = [c for c in fails if c[0] == "Decision" or c[1].startswith(("funded variants", "no evidence published"))]
     verdict = "FAIL" if critical else ("PASS_WITH_WARNINGS" if fails else "PASS")
@@ -319,6 +329,7 @@ def write_report(results: list[dict], contract: list, gold: dict | None, sample_
               "| Reasoning | comparison arm figures | A/B arm spend matches the assigned deliveries; element credit only when isolated |",
               "| Reasoning | proposed tests specified | Arms, varied, held fixed, decision rule; test cost vs post-rollout balance |",
               "| Reasoning | creative recs cite evidence | Every creative `source_id` is in the evidence list |",
+              "| Reasoning | question-specific asks answered | Cushion, per-$100, stress test, edit readiness, peer target and minimum-outcome asks appear in the rationale |",
               "| Decision | reconciles to budget | allocations + unallocated = budget |",
               "| Decision | eligibility and caps | Eligible client scopes, scope caps, active ad limits, stated shared caps |",
               "| Decision | no qualifying option skipped | Money left over only when no passing option has room |",

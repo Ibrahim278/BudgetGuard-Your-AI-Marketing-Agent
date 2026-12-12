@@ -157,7 +157,7 @@ samples and scores agreement with the worked plans. Results are in
 | Sample unallocated budget | 37 / 37 |
 | Sample completed comparisons analyzed | 37 / 37 |
 | Sample proposed-test presence | 37 / 37 |
-| Claude layer (submitted run) | 500 calls + 190 cached, 0 errors, 807k input / 325k output tokens, $9.80 |
+| Claude layer (submitted run) | 500 calls + 190 cached, 0 errors, 1.08M input (264k cache reads) / 325k output tokens, $9.80 |
 | Claude answers rejected by the locks (deterministic text kept) | 54 |
 | Claude judge, 50 cases (advisory, previous version) | answers 3.86, grounded 3.74, consistent 4.50, actionable 2.76, clarity 3.72 |
 | Runtime | about 2 s without a key; about 7 min with Claude (8 workers) |

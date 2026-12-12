@@ -107,6 +107,7 @@ def write_usage_report(stats: dict, path: Path) -> None:
 Run: full-dataset run that produced the submitted `output.csv`
 (`python3 code/main.py`, {n} requests from `dataset/marketing_requests.csv`, {stats['seconds']} s wall time).
 Model layer: {stats.get('llm')}.
+Provider: {'Anthropic (Messages API)' if stats.get('model_calls') else 'none'}; model: {model}.
 
 | Task | Model | Model calls | Answers reused from cache | Input tokens (all) | of which cache reads | Output tokens | Cost (USD) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -114,8 +115,12 @@ Model layer: {stats.get('llm')}.
 | **Total** | | **{stats['model_calls']}** | **{stats.get('cached_answers', 0)}** | **{tot_in}** | **{stats['cache_read_input_tokens']}** | **{stats['output_tokens']}** | **{stats.get('cost_usd', 0):.4f}** |
 
 - Requests in the run: {n}
+- Total tokens: {total} (input {tot_in}, output {stats['output_tokens']})
 - Average tokens per request: {total / max(n, 1):.1f}
-- Cost per request: ${stats.get('cost_usd', 0) / max(n, 1):.4f}
+- Estimated total cost: ${stats.get('cost_usd', 0):.4f}
+- Estimated cost per request: ${stats.get('cost_usd', 0) / max(n, 1):.4f}
+- Answers reused from the disk cache cost nothing in this run; they were paid for when first requested
+  in an earlier run with identical inputs, and their tokens are not counted above.
 - API errors: {stats.get('errors', 0)}; refusals or truncations: {stats.get('refusals', 0)};
   answers rejected by the numbers lock: {stats.get('rejected_answers', 0)} (deterministic text kept for those)
 

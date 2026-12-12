@@ -1,0 +1,4 @@
+# Python 3.10+. Standard library covers the agent and evaluator.
+# Optional: richer image inspection (dimensions/orientation).
+pillow>=10
+# Optional system tool: ffprobe (from ffmpeg) for video duration/size metadata.

@@ -11,8 +11,11 @@ from .metrics import _r2
 from .planner import Candidate, Planner
 from .tools import DataStore, Tools, Trace
 
-TEST_WORDS = re.compile(r"\b(test|experiment|follow-up|edit|opening|timestamp|comparison|idea|revise|"
-                        r"sentence|draft creative|new creative|cut)\b", re.I)
+TEST_WORDS = re.compile(
+    r"(propos\w* [^.]*\btest|design (?:a |the )?(?:test|comparison)|recommend (?:a |one )?[^.]*\b(?:test|comparison)|"
+    r"\bA/B test|follow-up|creative edit|\bopening|timestamp|\bidea\b|revise the next creative|testable sentence|"
+    r"draft creative|new creative|test the second variant|\bexperiment\b|test next|next test|next edit|test a single|"
+    r"(?:clean|controlled|useful) comparison|test was|what should happen to the test)", re.I)
 
 
 def _money(x: float | None) -> str:

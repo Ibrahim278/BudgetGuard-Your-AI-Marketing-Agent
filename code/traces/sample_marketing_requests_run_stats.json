@@ -1,18 +1,18 @@
 {
   "requests": 37,
-  "seconds": 0.85,
+  "seconds": 19.93,
   "llm": "enabled (claude-opus-5-5, effort medium)",
   "model": "claude-opus-5-5",
-  "model_calls": 0,
-  "cached_answers": 44,
-  "errors": 0,
+  "model_calls": 14,
+  "cached_answers": 7,
+  "errors": 23,
   "refusals": 0,
   "rejected_answers": 2,
-  "input_tokens": 0,
-  "output_tokens": 0,
+  "input_tokens": 38580,
+  "output_tokens": 13100,
   "cache_creation_input_tokens": 0,
-  "cache_read_input_tokens": 0,
-  "cost_usd": 0.0,
+  "cache_read_input_tokens": 7518,
+  "cost_usd": 0.4178,
   "by_task": {
     "creative_copy": {
       "cached_answers": 7,
@@ -20,8 +20,13 @@
       "cost_usd": 0.0
     },
     "rationale": {
-      "cached_answers": 37,
-      "cost_usd": 0.0
+      "calls": 14,
+      "input_tokens": 38580,
+      "output_tokens": 13100,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 7518,
+      "errors": 23,
+      "cost_usd": 0.4178
     }
   }
 }

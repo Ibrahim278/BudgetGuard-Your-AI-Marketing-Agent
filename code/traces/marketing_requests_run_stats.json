@@ -1,38 +1,32 @@
 {
   "requests": 500,
-  "seconds": 295.89,
+  "seconds": 408.81,
   "llm": "enabled (claude-opus-5-5, effort medium)",
   "model": "claude-opus-5-5",
-  "model_calls": 356,
-  "cached_answers": 334,
+  "model_calls": 500,
+  "cached_answers": 190,
   "errors": 0,
   "refusals": 0,
-  "rejected_answers": 32,
-  "input_tokens": 499347,
-  "output_tokens": 233791,
-  "cache_creation_input_tokens": 2690,
-  "cache_read_input_tokens": 149564,
-  "cost_usd": 6.7166,
+  "rejected_answers": 54,
+  "input_tokens": 806933,
+  "output_tokens": 325012,
+  "cache_creation_input_tokens": 4296,
+  "cache_read_input_tokens": 264204,
+  "cost_usd": 9.8023,
   "by_task": {
-    "rationale": {
-      "cached_answers": 217,
-      "rejected": 14,
-      "calls": 283,
-      "input_tokens": 437364,
-      "output_tokens": 175010,
-      "cache_creation_input_tokens": 2690,
-      "cache_read_input_tokens": 149564,
-      "cost_usd": 5.293
-    },
     "creative_copy": {
-      "cached_answers": 99,
+      "cached_answers": 172,
       "rejected": 18,
-      "calls": 73,
-      "input_tokens": 61983,
-      "output_tokens": 58781,
-      "cache_creation_input_tokens": 0,
-      "cache_read_input_tokens": 0,
-      "cost_usd": 1.4236
+      "cost_usd": 0.0
+    },
+    "rationale": {
+      "calls": 500,
+      "input_tokens": 806933,
+      "output_tokens": 325012,
+      "cache_creation_input_tokens": 4296,
+      "cache_read_input_tokens": 264204,
+      "rejected": 36,
+      "cost_usd": 9.8023
     },
     "vision_check": {
       "cached_answers": 18,

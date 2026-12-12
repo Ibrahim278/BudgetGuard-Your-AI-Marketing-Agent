@@ -2,3 +2,4 @@
 # Optional: richer image inspection (dimensions/orientation).
 pillow>=10
 # Optional system tool: ffprobe (from ffmpeg) for video duration/size metadata.
+anthropic>=2.20  # optional: enables the Claude layer when ANTHROPIC_API_KEY is set

@@ -1,17 +1,48 @@
 {
   "requests": 500,
-  "seconds": 1.38,
-  "llm": "no ANTHROPIC_API_KEY in the environment",
-  "model": null,
-  "model_calls": 0,
-  "cached_answers": 0,
+  "seconds": 367.03,
+  "llm": "enabled (claude-opus-5-5, effort medium)",
+  "model": "claude-opus-5-5",
+  "model_calls": 446,
+  "cached_answers": 244,
   "errors": 0,
-  "refusals": 0,
-  "rejected_answers": 0,
-  "input_tokens": 0,
-  "output_tokens": 0,
+  "refusals": 2,
+  "rejected_answers": 66,
+  "input_tokens": 701240,
+  "output_tokens": 283085,
   "cache_creation_input_tokens": 0,
   "cache_read_input_tokens": 0,
-  "cost_usd": 0.0,
-  "by_task": {}
+  "cost_usd": 8.4667,
+  "by_task": {
+    "rationale": {
+      "cached_answers": 156,
+      "rejected": 53,
+      "calls": 344,
+      "input_tokens": 614766,
+      "output_tokens": 211093,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "refusals": 2,
+      "cost_usd": 6.6809
+    },
+    "creative_copy": {
+      "cached_answers": 83,
+      "rejected": 13,
+      "calls": 89,
+      "input_tokens": 72230,
+      "output_tokens": 69145,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cost_usd": 1.6718
+    },
+    "vision_check": {
+      "cached_answers": 5,
+      "calls": 13,
+      "input_tokens": 14244,
+      "output_tokens": 2847,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cost_usd": 0.1139
+    }
+  }
 }

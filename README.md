@@ -1,184 +1,336 @@
-# SpendGuard: your AI marketing budget agent
+# SpendGuard
 
-Solution for **HackerRank Orchestrate, December 2026: "Are the Campaigns Working?"**
+**An evidence-first AI agent that decides where a marketing agency's next dollar should go, and an evaluator that checks every decision it makes.**
 
-SpendGuard reads each client's brief, case scopes, delivery performance, outcome and
-secondary reports, ad limits, A/B tests, video segment metrics and creatives, then
-recommends which ads to fund, where, and how much. It keeps every allocation inside the
-client's budget, eligibility, caps and secondary-metric limit, leaves unsupported money
-unallocated, and proposes creative edits or A/B tests with cost and timing.
+[![CI](https://github.com/Ibrahim278/Spendgaurd-Your-AI-Marketing-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Ibrahim278/Spendgaurd-Your-AI-Marketing-Agent/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs)
+![Claude](https://img.shields.io/badge/Claude-optional%20layer-D97757)
 
-```bash
-python3 code/main.py                        # 500 plans -> output.csv (deterministic; adds Claude text when a key is set)
-python3 code/evaluation/main.py --samples   # evaluator -> code/evaluation/evaluation.md
-```
+![SpendGuard plan view with live what-if controls](docs/images/what-if.png)
 
-| Result | |
+## Contents
+
+- [The problem](#the-problem)
+- [What SpendGuard does](#what-spendguard-does)
+- [Features](#features)
+- [Results](#results)
+- [Architecture](#architecture)
+- [How the agent decides](#how-the-agent-decides)
+- [How the evaluator checks it](#how-the-evaluator-checks-it)
+- [Project structure](#project-structure)
+- [Getting started](#getting-started)
+- [API reference](#api-reference)
+- [Deployment](#deployment)
+- [Testing and CI](#testing-and-ci)
+- [Design decisions and limits](#design-decisions-and-limits)
+- [Origin](#origin)
+
+## The problem
+
+It's budget review day at a marketing agency. One ad gets the most clicks, another
+brings in more fulfilled orders, and the latest results from a third market are still
+coming in. Each of 30 clients has a fixed budget, a result to improve (cheaper
+fulfilled orders, more qualified downloads, more net value) and a limit on a second
+metric they must protect (returns at or below 8%, uninstalls at or below 10%, and so on).
+
+Picking the ad with the best-looking number is easy and often wrong: the number may come
+from a provisional dashboard, from a market the client can't run in, from a report
+published after the decision date, or from an ad that breaks the client's guardrail.
+
+## What SpendGuard does
+
+For each budget request, SpendGuard:
+
+1. **Retrieves** the client's brief, the eligible markets, audiences and placements, spend
+   caps, ad limits, delivery and outcome reports, secondary-metric reports, A/B tests,
+   video segment metrics and the creatives themselves, using only evidence published
+   by the decision date.
+2. **Compares** every ad in every eligible market on the client's objective, rebuilds
+   completed A/B tests arm by arm, and checks whether a single creative change can take
+   the credit.
+3. **Guards** the client's limits: options that break the secondary metric, lack settled
+   results, or have no room left are excluded, with the reason recorded.
+4. **Allocates** the budget across what qualifies, leaves unsupported money unallocated,
+   recommends creative edits or a test when more evidence would change the plan, and
+   explains **what would change the plan**.
+
+Every allocation, amount and metric comes from deterministic Python, so the same inputs
+always produce the same plan. An optional Claude layer rewrites the explanation and
+drafts creative copy, but it can never change a number.
+
+## Features
+
+### Agent
+- **Traced retrieval tools**: `get_brief`, `list_case_scopes`, `get_ad_limits`,
+  `query_performance`, `get_ab_tests`, `get_video_segments`, `inspect_creative`,
+  `campaign_ads`. Every call is logged, so each decision can be audited.
+- **Evidence cutoff**: nothing published after the request's `as_of` date is used.
+- **Authoritative metrics**: signed or final reports replace snapshots; dashboard
+  placeholders, provisional and partial exports never count.
+- **Constraint-aware allocation**: budget, scope caps, ad limits, shared caps,
+  indivisible booking blocks, minimum-outcome rules and placement creative rules.
+- **A/B analysis**: arm reconstruction, catalog-verified creative diffs, credit only for
+  an isolated change.
+- **Test proposals**: arms, what varies, what stays fixed, sizing, cost against the
+  remaining budget and timing against the deadline.
+- **Creative briefs**: the element to change, the base asset, the success metric and the
+  guardrail; video edits cite the strongest CTA segment.
+- **Direct answers**: cushion to the limit, stress tests, outcomes per $100, "can we
+  commit today?", benchmark comparability and more, answered before the general
+  rationale.
+
+### Evaluator
+- Independent re-read of the raw SQLite data with its own queries.
+- Checks the evidence retrieved, whether comparisons support the claims, and whether
+  the final decision stayed within budget, eligibility, caps and the client's limit.
+- Agreement scoring against 37 worked sample plans.
+- Optional Claude judge for answer quality, grounding, consistency, actionability and
+  clarity.
+
+### Web app
+- **Client explorer**: all 30 clients with their brief, budget, goal, guardrail and
+  creatives (images, carousels and videos).
+- **Plan view**: budget split chart, rationale, options considered with the reason each
+  was funded or not, comparisons and proposed tests, creative recommendations, the
+  evaluator's checks, cited evidence and the full tool trace.
+- **What-if controls**: change the budget, the guardrail limit or the evidence cutoff and
+  re-plan instantly (about 7 ms per plan, no model calls). Each scenario is re-scored
+  by the evaluator.
+- **Evaluation dashboard**: verdicts for all 500 scored plans and sample agreement.
+- **Opt-in "Rewrite with Claude"**: off by default, rate limited, and the numbers lock
+  still applies.
+
+| Home | Plan view |
 | --- | --- |
-| Evaluator verdicts on the 500 scored requests | 500 PASS |
-| Worked sample plans matched (allocations and unallocated budget) | 37 / 37 |
-| Claude layer (submitted run) | claude-opus-5-5: 500 calls + 190 cached answers, 0 errors, $9.80 |
-| Claude judge (advisory, 50 cases, previous version) | answers 3.86, grounded 3.74, consistent 4.50, actionable 2.76, clarity 3.72 (of 5) |
+| ![Home page](docs/images/home.png) | ![Plan view](docs/images/plan.png) |
 
-Every allocation, amount and metric comes from deterministic Python. The Claude layer
-(on when `ANTHROPIC_API_KEY` or `SPENDGUARD_ANTHROPIC_API_KEY` is set) rewrites the
-rationale, drafts copy for proposed tests, checks creative frames against placement
-rules and judges plan quality in the evaluator. Its text may only use figures from the
-deterministic draft and must keep the direct answers; otherwise the draft is kept.
-Without a key the same command runs with zero model calls.
-See [`code/README.md`](code/README.md#optional-claude-layer).
+![Evaluation dashboard](docs/images/evaluation.png)
 
-## Web app
+## Results
 
-SpendGuard also ships as a web app: browse the 30 clients and their creatives, open any
-budget request to see the plan, the options considered, the evidence and the evaluator's
-checks, and move the budget, guardrail or evidence cutoff to re-plan live. It is a Next.js
-frontend (`web/`) over a FastAPI wrapper (`api/`) that imports the agent unchanged, so the
-hackathon outputs above stay reproducible (CI re-checks the 37/37 sample match).
-Setup and Vercel deployment: [`web/README.md`](web/README.md).
-
-- Solution docs, design and evaluator details: [`code/README.md`](code/README.md)
-- Agent: [`code/agent/`](code/agent) · Evaluator: [`code/evaluation/main.py`](code/evaluation/main.py)
-- Evaluation report: [`code/evaluation/evaluation.md`](code/evaluation/evaluation.md) · Usage: [`code/evaluation/usage_report.md`](code/evaluation/usage_report.md)
-
-The original challenge brief follows.
-
----
-
-# HackerRank Orchestrate - December 2026
-
-## Are the Campaigns Working?
-
-Build an agent that tells a marketing agency where to spend its clients’ remaining campaign budgets.
-
-Across 30 client campaigns, decide which ads to fund, where to run them, and how much to spend. Use each client’s goal, the metric they need to protect, and the evidence available at the decision date.
-
-Inspect the copy, image, or video when it could change your recommendation. Use completed A/B comparisons to explain what the evidence supports, or propose a future test when the client needs more evidence.
-
-Read [`problem_statement.md`](./problem_statement.md) for the complete challenge contract.
-
----
-
-## Quick Start
-
-Clone the repository and open it at the root.
-
-```bash
-git clone https://github.com/interviewstreet/hackerrank-orchestrate-december26.git
-cd hackerrank-orchestrate-december26
-```
-
-Start your AI coding tool from the repository root. Follow the per-turn logging format in [`AGENTS.md`](./AGENTS.md).
-
-Build your agent and evaluator in `code/`. Use the Python starter files or another language, and document your setup and run commands in your solution README.
-
-- Read the supplied files in `dataset/` and use the sample requests and worked plans to check your implementation.
-- Generate one campaign plan for each request in `dataset/marketing_requests.csv`. Write the generated file to `output.csv` in the repository root.
-- Run your evaluator on the agent traces for the scored requests and include the results in `code.zip`.
-
-After implementing the Python starter, run it with the command below.
-
-```bash
-python3 code/main.py
-```
-
-The blank template at [`dataset/output.csv`](./dataset/output.csv) shows the required header. Submit the `output.csv` generated at the repository root.
-
----
-
-## Dataset
-
-The supplied performance figures are synthetic. Each request is a separate client decision from the campaign archive. Use `case_id` to find the evidence for that request and `campaign_id` to find the shared brief.
-
-| File or folder | Contents |
+| Check | Result |
 | --- | --- |
-| [`marketing_requests.csv`](./dataset/marketing_requests.csv) | 500 scored requests with decision dates, budgets, and metric rules |
-| [`sample_marketing_requests.csv`](./dataset/sample_marketing_requests.csv) | 37 sample requests |
-| [`sample_output.csv`](./dataset/sample_output.csv) | 37 worked plans matched to the sample requests by `case_id` |
-| [`campaign_briefs/`](./dataset/campaign_briefs/) | Goals, target audiences, success criteria, budgets, and deadlines for 30 campaigns |
-| [`ads.sqlite`](./dataset/ads.sqlite) | Client and competitor ad copy, call-to-action labels, and media paths |
-| [`media/`](./dataset/media/) | Creative assets referenced in the ad catalog |
-| [`case_scopes.sqlite`](./dataset/case_scopes.sqlite) | Markets, audiences, placements, eligibility, and scope caps |
-| [`delivery_report.sqlite`](./dataset/delivery_report.sqlite) | Ads that ran, delivery dates, impressions, engagement, and spend |
-| [`outcome_reports.sqlite`](./dataset/outcome_reports.sqlite) | Funnel counts and qualifying outcomes by reporting date |
-| [`secondary_reports.sqlite`](./dataset/secondary_reports.sqlite) | Secondary metric counts, denominators, and observation windows |
-| [`ad_limits.sqlite`](./dataset/ad_limits.sqlite) | Ad-specific spending and fulfillment limits |
-| [`ab_tests.sqlite`](./dataset/ab_tests.sqlite) | Completed A/B comparisons and the deliveries assigned to each arm |
-| [`video_segment_metrics.sqlite`](./dataset/video_segment_metrics.sqlite) | Playback and CTA engagement by timestamp range for selected videos |
-| [`output.csv`](./dataset/output.csv) | Blank submission template |
+| Scored requests planned | 500 / 500, output format checks pass |
+| Evaluator verdicts | 500 PASS, 0 warnings, 0 fail |
+| Sample plans vs. worked answers (ad, market, amount) | 37 / 37 exact |
+| Sample unallocated budget, comparisons analyzed, tests proposed | 37 / 37 each |
+| Claude layer on the full run | 500 calls + 190 cached, 0 errors, $9.80 |
+| Claude answers rejected by the numbers lock (deterministic text kept) | 54 |
+| Runtime | about 2 s without a key; about 7 min with Claude (8 workers) |
 
-See the [problem statement](problem_statement.md#input) for how to use the request fields and reporting cutoff.
+Full reports: [`code/evaluation/evaluation.md`](code/evaluation/evaluation.md) and
+[`code/evaluation/usage_report.md`](code/evaluation/usage_report.md).
 
----
+## Architecture
 
-## Output
+```mermaid
+flowchart LR
+    subgraph Data["dataset/"]
+        B[Campaign briefs .md]
+        S[(SQLite: scopes, deliveries,<br/>outcomes, secondary, limits,<br/>A/B tests, video segments, ads)]
+        M[Media: images, videos]
+    end
 
-Write `output.csv` with these columns in this exact order.
+    subgraph Agent["code/agent (Python)"]
+        T[tools.py<br/>traced retrieval]
+        MT[metrics.py<br/>authoritative reports]
+        AN[analysis.py<br/>A/B + creative diffs]
+        P[planner.py<br/>candidates + allocation]
+        R[report.py<br/>plan + rationale]
+        L[llm.py / enrich.py<br/>optional Claude layer]
+    end
 
-```text
-case_id,allocations_json,unallocated_budget_usd,decision_metrics_json,creative_recommendations_json,comparisons_json,evidence_refs_json,rationale
+    E[code/evaluation<br/>evaluator + judge]
+    CSV[output.csv]
+    API[api/index.py<br/>FastAPI]
+    WEB[web/<br/>Next.js]
+
+    Data --> T --> MT --> P
+    T --> AN --> P --> R
+    R -. text only .-> L
+    R --> CSV --> E
+    R --> API
+    E --> API
+    API -->|/api/py/*| WEB
 ```
 
-Include exactly 500 data rows, one per scored `case_id`. Each plan gives the recommended ad variants, scopes, and amounts, plus the unallocated budget, supporting metrics and citations, and a brief rationale. Include a creative recommendation or A/B comparison where the request calls for one.
+- **Deterministic core.** The planner makes every decision; the Claude layer only
+  touches text and must pass a numbers lock (every figure it writes must already exist
+  in the evidence, every funded ad must still be named).
+- **Thin API.** `api/index.py` imports the agent and evaluator unchanged and exposes
+  them over HTTP, so the batch run, the web app and CI all exercise the same code.
+- **Same-origin frontend.** The Next.js app calls `/api/py/*`, which is rewritten to the
+  FastAPI service (localhost in development, the API deployment in production).
 
-Each `_json` column holds a JSON array of objects. Use `[]` for an empty array, `null` for a pending or undefined value, and `0` for a measured zero. Use the [JSON field guide](./dataset/output_json.md) as references.
+## How the agent decides
 
----
+1. **Evidence at the cutoff.** Only records published on or before `as_of` are used;
+   later reports are only used to say when a pending result will land.
+2. **Metrics.** For each client ad in each eligible scope, deliveries are pooled; the
+   outcome count comes from the latest authoritative report, and the secondary rate is
+   numerator over denominator from the latest settled report.
+3. **Fundable** means: an eligible scope with room, a client ad (not a peer's), a settled
+   primary result, a settled secondary that meets the limit, an active ad limit, and any
+   rule the request adds.
+4. **Allocation.** Candidates are ranked on the client's objective (cost per outcome,
+   outcomes per dollar, or net value per dollar) and filled greedily within budget,
+   scope caps, ad limits and shared caps. Indivisible blocks are booked whole or not at all.
+5. **Unallocated** is whatever no supported option can absorb, and the plan says what
+   would release it.
 
-## Evaluation
+More detail: [`code/README.md`](code/README.md).
 
-Scoring considers whether each plan uses eligible ads and placements, reconciles to the request budget, and supports the client’s objective and secondary limit. It also considers whether the metrics, creative recommendations, comparison findings or test proposals, citations, and rationale follow from the evidence available by `as_of`.
+## How the evaluator checks it
 
-Build and run an evaluator on your agent’s full scored run. Check how the agent retrieved evidence, reasoned about the available results, and reached its final decision. Include the following files in `code.zip`.
+[`code/evaluation/main.py`](code/evaluation/main.py) re-reads the dataset with its own
+queries and grades each plan in four areas:
 
-```text
-evaluation/evaluation.md
-evaluation/usage_report.md
-```
----
-
-## Chat Transcript
-
-Keep an append-only `log.txt` beside `AGENTS.md`. Each turn should include `User Prompt`, `Agent Response Summary`, `Actions`, and `Context`. Mark any summaries, omissions, and redactions. Follow the [development transcript format](./AGENTS.md#development-transcript).
-
-Export the coding-agent sessions you used to build the solution into `agent-trace.zip`. Put it alongside `log.txt` at the root of `chat_transcript.zip`. Follow the [trace export instructions](./agent_trace_instructions.md).
-
-```text
-chat_transcript.zip
-├── log.txt
-└── agent-trace.zip
-```
-
----
-
-## Packaging and Submission
-
-| Item | Description |
+| Area | Examples of checks |
 | --- | --- |
-| `code.zip` | Runnable agent, evaluator, and tools, plus prompts, dependencies, configuration templates, a solution README, scored agent traces, and both evaluation reports |
-| `output.csv` | Generated campaign plans for the 500 scored requests |
-| `chat_transcript.zip` | Development log and exported coding-agent session traces |
+| Format | JSON cells are arrays of objects, header and case coverage |
+| Evidence | brief and all scopes retrieved, every cited source exists, nothing after `as_of`, reported metrics match a recomputation |
+| Reasoning | funded options have settled results inside the limit, A/B arm figures match, credit only for an isolated change, tests fully specified |
+| Decision | allocations reconcile to budget, eligibility, caps and ad limits respected, no qualifying option with room left unfunded, rationale cites the limit |
 
-Include setup instructions and commands to reproduce `output.csv` and the evaluator results in your solution README. Explain how your agent uses comparisons, how your evaluator reviews decisions, and any nondeterminism that affects reproducibility.
+A failed Decision check fails the case. The web app runs the same evaluator on every
+what-if scenario.
 
-From the repository root, archive the contents of `code/` so the reports land at `evaluation/evaluation.md` and `evaluation/usage_report.md` inside the ZIP. Follow the [Code ZIP instructions](SUBMISSION.md#code-zip) to exclude local files, and move any earlier `code.zip` aside before packaging.
+## Project structure
 
-**macOS and Linux**
+```
+.
+├── api/
+│   └── index.py              FastAPI service over the agent and evaluator (Vercel Python function)
+├── code/
+│   ├── agent/
+│   │   ├── tools.py          traced retrieval tools + DataStore
+│   │   ├── metrics.py        authoritative outcome and secondary metrics
+│   │   ├── planner.py        candidates, constraints, allocation
+│   │   ├── analysis.py       A/B tests, creative diffs, video segments, benchmarks
+│   │   ├── report.py         output row, rationale, creative briefs, trace
+│   │   ├── llm.py            optional Claude client, cache, numbers lock
+│   │   └── enrich.py         optional rationale rewrite, copy drafts, visual check
+│   ├── evaluation/
+│   │   ├── main.py           evaluator
+│   │   ├── judge.py          optional Claude judge
+│   │   ├── evaluation.md     evaluator report
+│   │   └── usage_report.md   token and cost report
+│   ├── traces/               per-case tool-call traces
+│   └── main.py               batch runner -> output.csv
+├── dataset/                  briefs, SQLite tables, media, requests (input data)
+├── docs/images/              screenshots
+├── tests/                    API tests
+├── web/                      Next.js frontend
+│   ├── app/                  pages: /, /clients/[id], /cases/[id], /evaluation
+│   ├── components/           chart, what-if panel, plan details, media
+│   └── lib/api.ts            typed API client
+├── output.csv                plans for the 500 scored requests
+├── requirements.txt          API dependencies
+└── vercel.json               API deployment config
+```
+
+## Getting started
+
+### Prerequisites
+- Python 3.10+ (3.12 recommended)
+- Node.js 20+ for the web app
+- Optional: `ffmpeg`/`ffprobe` for video metadata, an Anthropic API key for the Claude layer
+
+### Run the agent and evaluator
 
 ```bash
-(cd code && zip -r ../code.zip . -x '__pycache__/*' '*/__pycache__/*' '.venv/*' '*/.venv/*' 'node_modules/*' '*/node_modules/*')
+git clone https://github.com/Ibrahim278/Spendgaurd-Your-AI-Marketing-Agent.git
+cd Spendgaurd-Your-AI-Marketing-Agent
+
+pip install -r code/requirements.txt          # optional extras: Pillow, anthropic
+python3 code/main.py --llm off                # 500 plans -> output.csv (about 2 s, deterministic)
+python3 code/evaluation/main.py --samples     # evaluator -> code/evaluation/evaluation.md
 ```
 
-**Windows PowerShell**
+Without `--llm off`, the runner uses Claude automatically when `ANTHROPIC_API_KEY` or
+`SPENDGUARD_ANTHROPIC_API_KEY` is set. Cached answers in `code/traces/llm_cache/` make
+reruns free and identical.
 
-```powershell
-Compress-Archive -Path .\code\* -DestinationPath .\code.zip
+### Run the web app
+
+```bash
+# terminal 1: API (repo root)
+pip install -r requirements.txt uvicorn
+uvicorn api.index:app --reload --port 8000     # interactive docs: http://127.0.0.1:8000/api/py/docs
+
+# terminal 2: frontend
+cd web
+npm install
+npm run dev                                    # http://localhost:3000
 ```
 
-### Submit with Orchestrate MCP
+## API reference
 
-1. Open the [December challenge](https://www.hackerrank.com/contests/hackerrank-orchestrate-december26/challenges/are-the-campaigns-working), click **Setup MCP**, and follow the instructions for your coding assistant. If prompted, sign in with the HackerRank account you registered with and authorize the connection.
-2. Open this repository in your assistant. When your solution is ready, ask **“Help me prepare my December Orchestrate submission.”** Your assistant can check the live requirements and help prepare `code.zip`, `output.csv`, and `chat_transcript.zip` using [SUBMISSION.md](SUBMISSION.md).
-3. Review the files, then ask **“Upload my prepared files and ask me before final submission.”** Check the file list and any warnings before confirming. After final submission, complete the AI interview before its deadline.
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| GET | `/api/py/health` | Counts, and whether the Claude layer is on |
+| GET | `/api/py/clients` | All clients with budget, goal, ad and request counts |
+| GET | `/api/py/clients/{campaign_id}` | Brief, ads and requests for one client |
+| GET | `/api/py/cases/{case_id}` | One budget request |
+| POST | `/api/py/plan` | `{case_id, budget_usd?, secondary_limit_pct?, as_of?}` → plan, trace, evaluator verdict and checks |
+| POST | `/api/py/explain` | Same body; Claude rewrites the text (opt-in) |
+| GET | `/api/py/submission/{case_id}` | The row as written in `output.csv` |
+| GET | `/api/py/evaluation` | Evaluator summary over `output.csv` and sample agreement |
+| GET | `/api/py/media/{path}` | Creative files from `dataset/media` |
 
-You can also upload directly on the challenge page. See [Step 3 · Submit your work](https://help.hackerrank.com/articles/3728112689-hackerrank-orchestrate?lang=en#step-3-submit-your-work) for both options.
+## Deployment
+
+SpendGuard deploys to [Vercel](https://vercel.com) as two projects from this one repository.
+
+1. **API**: import the repo with *Root Directory* at the repo root and the framework
+   preset *Other*. [`vercel.json`](vercel.json) sends every request to `api/index.py`
+   and bundles the dataset and agent code with the function. Check
+   `https://<api>.vercel.app/api/py/health`.
+2. **Web**: import the repo again with *Root Directory* `web` (Next.js is detected) and
+   set `SPENDGUARD_API_URL=https://<api>.vercel.app`. The rewrite is fixed at build time,
+   so redeploy the web project if the API URL changes.
+
+### Optional Claude explanations
+
+Off by default, so a public demo never spends API credit. Set these on the API project:
+
+| Variable | Value |
+| --- | --- |
+| `SPENDGUARD_WEB_LLM` | `on` |
+| `SPENDGUARD_ANTHROPIC_API_KEY` or `ANTHROPIC_API_KEY` | your key |
+| `SPENDGUARD_WEB_MODEL` | optional, default `claude-sonnet-5-5` |
+| `SPENDGUARD_WEB_LLM_PER_HOUR` | optional, default 30 calls per warm instance |
+
+More detail: [`web/README.md`](web/README.md).
+
+## Testing and CI
+
+```bash
+python3 -m pytest -q tests                  # API tests
+cd web && npm run lint && npm run build     # frontend checks
+```
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the API
+tests, re-runs the agent on the 37 sample requests without any model calls and fails if
+any exact match is lost, and lints and builds the frontend.
+
+## Design decisions and limits
+
+- **Decisions stay deterministic.** Budget calls need to be reproducible and auditable,
+  so the model writes prose, never numbers. Without a key, identical inputs always give
+  an identical `output.csv`.
+- **Unallocated is a valid answer.** Money that no option can absorb with settled
+  evidence inside the limit is held back, with what would release it.
+- **Text and metadata for creatives by default.** Without Claude, creative inspection
+  uses copy, CTA, file metadata and segment metrics; the visual placement check needs
+  the Claude layer.
+- **Synthetic data.** The performance figures in `dataset/` are synthetic.
+
+## Origin
+
+SpendGuard started as a submission to **HackerRank Orchestrate, December 2026: "Are the
+Campaigns Working?"**. The original challenge contract is kept in
+[`problem_statement.md`](problem_statement.md), with packaging notes in
+[`SUBMISSION.md`](SUBMISSION.md) and coding-agent logging rules in [`AGENTS.md`](AGENTS.md).

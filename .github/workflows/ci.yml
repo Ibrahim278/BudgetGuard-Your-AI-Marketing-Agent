@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  agent-and-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest httpx
+      - name: API tests
+        run: python -m pytest -q tests
+      - name: Hackathon submission still reproduces (sample 37/37, no model calls)
+        run: |
+          python code/main.py --requests dataset/sample_marketing_requests.csv --out /tmp/sample.csv --traces /tmp/traces --llm off
+          python - <<'PY'
+          import importlib.util, pathlib
+          spec = importlib.util.spec_from_file_location("ev", "code/evaluation/main.py")
+          ev = importlib.util.module_from_spec(spec); spec.loader.exec_module(ev)
+          g = ev.gold_agreement(pathlib.Path("/tmp/sample.csv"), pathlib.Path("dataset/sample_output.csv"))
+          print(g["alloc_exact"], "/", g["cases"])
+          assert g["alloc_exact"] == g["cases"] == 37
+          PY
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build

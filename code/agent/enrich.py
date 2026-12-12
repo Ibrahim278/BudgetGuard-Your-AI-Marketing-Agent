@@ -19,7 +19,7 @@ Your job is to rewrite its draft rationale so a busy marketing lead can read it 
 
 Rules:
 - Answer the client's question first, in plain sentences.
-- Use only facts and numbers that appear in the draft or the plan JSON. Never compute, round or invent a number.
+- Use only numbers that appear in the draft; the plan JSON is background. Never compute, round or invent a number.
 - Name every funded ad and the amount it gets, and say how much budget is left unallocated and why.
 - Keep every exclusion reason and every limit check that the draft states.
 - Keep each figure attached to the same ad, scope and source id as in the draft; keep every source id the draft names.
@@ -145,7 +145,8 @@ def enrich_row(llm: LLM, res: dict) -> dict:
     out = llm.json_call("rationale", RATIONALE_SYSTEM, [{"type": "text", "text": text}], RATIONALE_SCHEMA)
     if out and out.get("rationale"):
         new = out["rationale"].strip()
-        ok, extra = numbers_locked(new, draft + " " + plan + " " + (ctx.get("question") or ""))
+        # figures may only come from the draft (and the question): the plan JSON is context, not a source of new claims
+        ok, extra = numbers_locked(new, draft + " " + (ctx.get("question") or ""))
         missing = [a for a in ctx.get("funded_ads", []) if a not in new]
         unknown = sorted(set(AD_RE.findall(new)) - set(AD_RE.findall(draft + plan)))
         # keep the direct answers to the client's question (the evaluator looks for these)

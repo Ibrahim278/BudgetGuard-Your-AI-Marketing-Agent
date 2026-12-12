@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -38,8 +38,9 @@ def _load_evaluator():
     return mod
 
 
-app = FastAPI(title="SpendGuard API", version="0.1.0")
+app = FastAPI(title="SpendGuard API", version="0.1.0", docs_url="/api/py/docs", openapi_url="/api/py/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
+router = APIRouter(prefix="/api/py")
 
 
 # -- shared state (loaded once per warm function) ----------------------------
@@ -73,13 +74,13 @@ def _case_summary(r: dict) -> dict:
 
 
 # -- endpoints --------------------------------------------------------------
-@app.get("/api/health")
+@router.get("/health")
 def health() -> dict:
     s = store()
     return {"ok": True, "clients": len(s.briefs), "cases": len(requests_by_id()), "ads": len(s.ads)}
 
 
-@app.get("/api/clients")
+@router.get("/clients")
 def clients() -> list[dict]:
     s = store()
     reqs = requests_by_id().values()
@@ -93,7 +94,7 @@ def clients() -> list[dict]:
     return out
 
 
-@app.get("/api/clients/{campaign_id}")
+@router.get("/clients/{campaign_id}")
 def client(campaign_id: str) -> dict:
     s = store()
     b = s.briefs.get(campaign_id)
@@ -104,7 +105,7 @@ def client(campaign_id: str) -> dict:
     return {**b, "ads": ads, "cases": sorted(cases, key=lambda c: int(c["case_id"].split("_")[1]))}
 
 
-@app.get("/api/cases/{case_id}")
+@router.get("/cases/{case_id}")
 def case(case_id: str) -> dict:
     r = requests_by_id().get(case_id)
     if not r:
@@ -119,7 +120,7 @@ class PlanRequest(BaseModel):
     as_of: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
-@app.post("/api/plan")
+@router.post("/plan")
 def plan(body: PlanRequest) -> dict[str, Any]:
     """Run the deterministic planner for a case, with optional what-if overrides."""
     base = requests_by_id().get(body.case_id)
@@ -151,7 +152,7 @@ def plan(body: PlanRequest) -> dict[str, Any]:
     }
 
 
-@app.get("/api/submission/{case_id}")
+@router.get("/submission/{case_id}")
 def submission_row(case_id: str) -> dict:
     """The row exactly as submitted (Claude-enriched output.csv), for comparison."""
     for name in ["output.csv"]:
@@ -168,10 +169,43 @@ MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
                ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"}
 
 
-@app.get("/api/media/{path:path}")
+@router.get("/media/{path:path}")
 def media(path: str):
     full = (DATASET / path).resolve()
     if not str(full).startswith(str((DATASET / "media").resolve())) or not full.is_file():
         raise HTTPException(404, "not found")
     return FileResponse(full, media_type=MEDIA_TYPES.get(full.suffix.lower(), "application/octet-stream"),
                         headers={"Cache-Control": "public, max-age=86400"})
+
+
+@lru_cache(maxsize=1)
+def _evaluation_summary() -> dict:
+    mod, _ = evaluator()
+    results = mod.run_eval(DATASET / "marketing_requests.csv", ROOT / "output.csv",
+                           CODE / "traces" / "marketing_requests_traces.jsonl")
+    gold = mod.gold_agreement(CODE / "evaluation" / "sample_run_output.csv", DATASET / "sample_output.csv")
+    verdicts: dict[str, int] = {}
+    areas: dict[str, dict[str, int]] = {}
+    for r in results:
+        verdicts[r["verdict"]] = verdicts.get(r["verdict"], 0) + 1
+        for area, _name, ok, _d in r["checks"]:
+            a = areas.setdefault(area, {"passed": 0, "total": 0})
+            a["total"] += 1
+            a["passed"] += bool(ok)
+    return {
+        "cases": len(results),
+        "verdicts": verdicts,
+        "areas": areas,
+        "sample_gold": {k: gold[k] for k in ["cases", "alloc_exact", "unalloc_exact", "funded_set_exact", "analyzed_match", "proposed_match"]},
+        "per_case": [{"case_id": r["case_id"], "verdict": r["verdict"],
+                      "failed": [n for _a, n, ok, _d in r["checks"] if not ok]} for r in results],
+    }
+
+
+@router.get("/evaluation")
+def evaluation_summary() -> dict:
+    """Evaluator verdicts over the submitted output.csv plus sample gold agreement."""
+    return _evaluation_summary()
+
+
+app.include_router(router)

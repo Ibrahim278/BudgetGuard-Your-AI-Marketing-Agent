@@ -1,0 +1,5 @@
+web/
+tests/
+code/traces/llm_cache/
+*.zip
+log.txt

@@ -9,7 +9,7 @@ client's budget, eligibility, caps and secondary-metric limit, leaves unsupporte
 unallocated, and proposes creative edits or A/B tests with cost and timing.
 
 ```bash
-python3 code/main.py                        # 500 plans -> output.csv (about 1 s, deterministic)
+python3 code/main.py                        # 500 plans -> output.csv (deterministic; adds Claude text when a key is set)
 python3 code/evaluation/main.py --samples   # evaluator -> code/evaluation/evaluation.md
 ```
 
@@ -17,12 +17,16 @@ python3 code/evaluation/main.py --samples   # evaluator -> code/evaluation/evalu
 | --- | --- |
 | Evaluator verdicts on the 500 scored requests | 500 PASS |
 | Worked sample plans matched (allocations and unallocated budget) | 37 / 37 |
-| Model calls / cost (submitted run) | 0 / $0.00 (deterministic tools and planner) |
+| Claude layer (submitted run) | claude-opus-5-5: 500 calls + 190 cached answers, 0 errors, $9.80 |
+| Claude judge (advisory, 50 cases, previous version) | answers 3.86, grounded 3.74, consistent 4.50, actionable 2.76, clarity 3.72 (of 5) |
 
-An optional Claude layer switches on when `ANTHROPIC_API_KEY` (or `SPENDGUARD_ANTHROPIC_API_KEY`) is set: it rewrites
-rationales, drafts copy for proposed tests, checks creative frames against placement
-rules and judges plan quality in the evaluator. Its answers are locked to the computed
-numbers and never change an allocation. See [`code/README.md`](code/README.md#optional-claude-layer).
+Every allocation, amount and metric comes from deterministic Python. The Claude layer
+(on when `ANTHROPIC_API_KEY` or `SPENDGUARD_ANTHROPIC_API_KEY` is set) rewrites the
+rationale, drafts copy for proposed tests, checks creative frames against placement
+rules and judges plan quality in the evaluator. Its text may only use figures from the
+deterministic draft and must keep the direct answers; otherwise the draft is kept.
+Without a key the same command runs with zero model calls.
+See [`code/README.md`](code/README.md#optional-claude-layer).
 
 - Solution docs, design and evaluator details: [`code/README.md`](code/README.md)
 - Agent: [`code/agent/`](code/agent) · Evaluator: [`code/evaluation/main.py`](code/evaluation/main.py)

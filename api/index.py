@@ -12,7 +12,11 @@ from __future__ import annotations
 import csv
 import importlib.util
 import json
+import os
 import sys
+import tempfile
+import threading
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -27,6 +31,8 @@ CODE = ROOT / "code"
 DATASET = ROOT / "dataset"
 sys.path.insert(0, str(CODE))
 
+from agent.enrich import enrich_row  # noqa: E402
+from agent.llm import LLM  # noqa: E402
 from agent.report import build_row, row_to_csv  # noqa: E402
 from agent.tools import DataStore, load_requests  # noqa: E402
 
@@ -82,10 +88,39 @@ def _case_summary(r: dict) -> dict:
 
 
 # -- endpoints --------------------------------------------------------------
+# -- optional Claude layer --------------------------------------------------
+# Off unless SPENDGUARD_WEB_LLM=on *and* an API key is set, so a public deploy
+# never spends API credit by accident. Answers are cached, and calls are rate limited.
+WEB_LLM_ON = os.environ.get("SPENDGUARD_WEB_LLM", "off").lower() == "on"
+WEB_MODEL = os.environ.get("SPENDGUARD_WEB_MODEL", "claude-sonnet-5-5")
+WEB_LLM_PER_HOUR = int(os.environ.get("SPENDGUARD_WEB_LLM_PER_HOUR", "30"))
+_llm_calls: list[float] = []
+_llm_lock = threading.Lock()
+
+
+@lru_cache(maxsize=1)
+def web_llm() -> LLM:
+    if not WEB_LLM_ON:
+        return LLM(mode="off")
+    cache = Path(os.environ.get("SPENDGUARD_WEB_LLM_CACHE", Path(tempfile.gettempdir()) / "spendguard_llm_cache"))
+    return LLM(mode="auto", model=WEB_MODEL, effort="low", cache_dir=cache)
+
+
+def _take_llm_slot() -> bool:
+    now = time.time()
+    with _llm_lock:
+        _llm_calls[:] = [t for t in _llm_calls if now - t < 3600]
+        if len(_llm_calls) >= WEB_LLM_PER_HOUR:
+            return False
+        _llm_calls.append(now)
+        return True
+
+
 @router.get("/health")
 def health() -> dict:
     s = store()
-    return {"ok": True, "clients": len(s.briefs), "cases": len(requests_by_id()), "ads": len(s.ads)}
+    return {"ok": True, "clients": len(s.briefs), "cases": len(requests_by_id()), "ads": len(s.ads),
+            "llm": {"enabled": web_llm().enabled, "model": WEB_MODEL if web_llm().enabled else None}}
 
 
 @router.get("/clients")
@@ -130,9 +165,7 @@ class PlanRequest(BaseModel):
     as_of: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
-@router.post("/plan")
-def plan(body: PlanRequest) -> dict[str, Any]:
-    """Run the deterministic planner for a case, with optional what-if overrides."""
+def _apply(body: PlanRequest) -> tuple[dict, dict]:
     base = requests_by_id().get(body.case_id)
     if not base:
         raise HTTPException(404, "unknown case")
@@ -147,7 +180,10 @@ def plan(body: PlanRequest) -> dict[str, Any]:
     if body.as_of is not None:
         req["as_of"] = body.as_of
         overrides["as_of"] = body.as_of
-    res = build_row(store(), req)
+    return req, overrides
+
+
+def _respond(req: dict, overrides: dict, res: dict) -> dict[str, Any]:
     row = res["row"]
     # score the live plan with the same evaluator used for the submission
     mod, raw = evaluator()
@@ -169,6 +205,33 @@ def plan(body: PlanRequest) -> dict[str, Any]:
         "evaluation": {"verdict": ev["verdict"],
                        "checks": [{"area": a, "name": n, "ok": ok, "detail": d} for a, n, ok, d in ev["checks"]]},
     }
+
+
+@router.post("/plan")
+def plan(body: PlanRequest) -> dict[str, Any]:
+    """Run the deterministic planner for a case, with optional what-if overrides."""
+    req, overrides = _apply(body)
+    return _respond(req, overrides, build_row(store(), req))
+
+
+@router.post("/explain")
+def explain(body: PlanRequest) -> dict[str, Any]:
+    """Same plan, with Claude rewriting the text. Allocations never change (numbers lock in agent.llm)."""
+    llm = web_llm()
+    if not llm.enabled:
+        raise HTTPException(503, f"Claude layer is off ({llm.reason or 'SPENDGUARD_WEB_LLM is not on'})")
+    if not _take_llm_slot():
+        raise HTTPException(429, "Hourly Claude budget for this demo is used up; try again later")
+    req, overrides = _apply(body)
+    res = build_row(store(), req)
+    before = json.dumps(res["row"]["allocations_json"], sort_keys=True)
+    usage0 = dict(llm.usage)
+    res = enrich_row(llm, res)
+    usage = {k: llm.usage.get(k, 0) - usage0.get(k, 0) for k in llm.usage}
+    assert json.dumps(res["row"]["allocations_json"], sort_keys=True) == before
+    out = _respond(req, overrides, res)
+    out["llm"] = {"model": llm.model, "usage": usage, "cost_usd": llm.cost_usd(usage)}
+    return out
 
 
 @router.get("/submission/{case_id}")

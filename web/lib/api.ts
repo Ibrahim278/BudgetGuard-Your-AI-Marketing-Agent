@@ -137,12 +137,21 @@ export async function fetcher<T>(url: string): Promise<T> {
   return res.json();
 }
 
-export async function postPlan(body: {
-  case_id: string;
-  budget_usd?: number;
-  secondary_limit_pct?: number;
-  as_of?: string;
-}): Promise<PlanResponse> {
+export type PlanBody = { case_id: string; budget_usd?: number; secondary_limit_pct?: number; as_of?: string };
+export type Health = { ok: boolean; llm: { enabled: boolean; model: string | null } };
+export const useHealth = () => useSWR<Health>("/api/py/health", fetcher);
+
+export async function postExplain(body: PlanBody): Promise<PlanResponse & { llm: { model: string; cost_usd: number } }> {
+  const res = await fetch("/api/py/explain", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? `${res.status}`);
+  return res.json();
+}
+
+export async function postPlan(body: PlanBody): Promise<PlanResponse> {
   const res = await fetch("/api/py/plan", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

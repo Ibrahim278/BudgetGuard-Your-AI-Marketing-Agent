@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import type { Comparison, DecisionMetric, PlanResponse } from "@/lib/api";
-import { money, words } from "@/lib/api";
+import type { Comparison, DecisionMetric, PlanBody, PlanResponse } from "@/lib/api";
+import { money, postExplain, useHealth, words } from "@/lib/api";
 import { Badge, Section } from "@/components/ui";
 
 function fmtPrimary(m: DecisionMetric) {
@@ -85,8 +85,47 @@ function ComparisonCard({ c }: { c: Comparison }) {
   );
 }
 
+function ClaudeRewrite({ body, onText }: { body: PlanBody; onText: (t: string, note: string) => void }) {
+  const { data: health } = useHealth();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (!health?.llm.enabled) return null;
+  return (
+    <span className="flex items-center gap-2">
+      {err && <span className="text-xs text-red-700">{err}</span>}
+      <button
+        disabled={busy}
+        className="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"
+        onClick={async () => {
+          setBusy(true);
+          setErr("");
+          try {
+            const r = await postExplain(body);
+            onText(r.plan.rationale, `Rewritten by ${r.llm.model} · numbers checked against the evidence · $${r.llm.cost_usd.toFixed(4)}`);
+          } catch (e) {
+            setErr(String((e as Error).message));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? "Asking Claude…" : "Rewrite with Claude"}
+      </button>
+    </span>
+  );
+}
+
 export function PlanDetails({ data, submitted }: { data: PlanResponse; submitted?: Record<string, unknown> }) {
   const [showClaude, setShowClaude] = useState(false);
+  const [live, setLive] = useState<{ key: string; text: string; note: string } | null>(null);
+  const body: PlanBody = {
+    case_id: data.request.case_id,
+    budget_usd: Number(data.request.budget_usd),
+    secondary_limit_pct: data.request.secondary_limit_pct ? Number(data.request.secondary_limit_pct) : undefined,
+    as_of: data.request.as_of,
+  };
+  const key = JSON.stringify(body);
+  const liveText = live?.key === key ? live : null;
   const [showTrace, setShowTrace] = useState(false);
   const plan = data.plan;
   const claudeRationale = typeof submitted?.rationale === "string" ? submitted.rationale : null;
@@ -97,16 +136,20 @@ export function PlanDetails({ data, submitted }: { data: PlanResponse; submitted
       <Section
         title="Why this plan"
         aside={
-          claudeRationale && claudeRationale !== plan.rationale ? (
-            <button className="text-sm text-brand hover:underline" onClick={() => setShowClaude((v) => !v)}>
-              {showClaude ? "Show deterministic rationale" : "Show submitted (Claude-edited) rationale"}
-            </button>
-          ) : null
+          <span className="flex items-center gap-3">
+            {claudeRationale && claudeRationale !== plan.rationale && !liveText && (
+              <button className="text-sm text-brand hover:underline" onClick={() => setShowClaude((v) => !v)}>
+                {showClaude ? "Show deterministic rationale" : "Show submitted (Claude-edited) rationale"}
+              </button>
+            )}
+            {!claudeRationale && <ClaudeRewrite body={body} onText={(text, note) => setLive({ key, text, note })} />}
+          </span>
         }
       >
         <p className="whitespace-pre-line text-sm leading-relaxed text-zinc-800">
-          {showClaude && claudeRationale ? claudeRationale : plan.rationale}
+          {liveText ? liveText.text : showClaude && claudeRationale ? claudeRationale : plan.rationale}
         </p>
+        {liveText && <p className="mt-2 text-xs text-zinc-500">{liveText.note}</p>}
       </Section>
 
       <Section title="Options considered">

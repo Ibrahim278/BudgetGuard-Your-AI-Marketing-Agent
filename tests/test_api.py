@@ -33,3 +33,8 @@ def test_evaluation_summary():
     body = client.get("/api/py/evaluation").json()
     assert body["cases"] == 500
     assert body["sample_gold"]["alloc_exact"] == body["sample_gold"]["cases"]
+
+
+def test_explain_is_off_without_opt_in():
+    res = client.post("/api/py/explain", json={"case_id": "case_36"})
+    assert res.status_code == 503

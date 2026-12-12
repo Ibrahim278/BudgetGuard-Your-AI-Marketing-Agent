@@ -32,9 +32,12 @@ thinking, structured JSON output, prompt caching, server-side refusal fallback):
   grounding, consistency, actionability and clarity.
 
 Safeguards: the model never changes an allocation, amount or metric. Every
-answer goes through a numbers lock (each number must already appear in the
-evidence, and every funded ad must still be named); a failed check, refusal or
-API error keeps the deterministic text. Answers are cached in
+answer goes through locks: a rationale may only use numbers from the
+deterministic draft (and the question), must still name every funded ad, must
+keep the direct answer to each ask the question makes (for example `Yes:` /
+`Partly:`, the stress test, `rests on` for supporting reports), and copy drafts
+must keep the current copy's sentence count. A failed check, refusal or API
+error keeps the deterministic text. Answers are cached in
 `code/traces/llm_cache/`, so reruns are reproducible and free. Real token counts
 and cost per task go to `evaluation/usage_report.md`. Flags: `--llm auto|on|off`,
 `--model`, `--workers`; evaluator `--judge auto|on|off`, `--judge-every`.
@@ -88,7 +91,10 @@ computed from the same evidence:
 - funnel-to-outcome rates (for example starts that reached delivery)
 - pooled cost and secondary rate across the funded cohorts
 - spare room if more money arrives, and which closed placement to ask to reopen
-- which options fail a stated minimum-outcome rule
+- which options fail a stated minimum-outcome rule, and that the funded ad clears it
+- "can we commit the money today?" as Yes / Partly / No with the amount and the
+  decision deadline
+- which outcome reports support the plan, by id and count
 - A/B lift, whether a single element can take credit, and whether an edit is
   ready for the next flight (yes / no / not yet, with the pending report date)
 - peer reference click-through rate against the client's, and whether it is a
@@ -96,6 +102,13 @@ computed from the same evidence:
 - the creative element to keep visible for placement reviews
 - proposed tests use the topic the request names (text-only prompt, size cue,
   product crop, draft creative question)
+
+Each plan also says which bound set each funded amount (remaining budget, scope
+cap, ad limit id, capacity or shared cap), why options that also pass rank behind
+the funded one, which breakdown separates a funded placement from one with no room,
+and ends with **What would change the plan**: how many more secondary failures the
+funded cohort can take, a caveat when it rests on 3 days of delivery or fewer, and
+which pending report could release held money.
 
 ## How comparisons are used
 
@@ -114,6 +127,8 @@ computed from the same evidence:
   and format, current opening line and CTA, the one element to change, what stays
   fixed, the success metric and the guardrail. When arm prices are given, the
   test also states the expected outcomes per arm at the current cost per outcome.
+  When no price is given, the test is sized at 20 outcomes per arm at the observed
+  cost per outcome, with the readout day after outcomes settle (`sizing`).
 - Video edits cite the segment window with the strongest CTA response per 100
   playbacks against the opening window (timestamps from the linked original).
 - Peer or reference extracts are checked for brand, qualifying event, measurement
@@ -142,8 +157,10 @@ samples and scores agreement with the worked plans. Results are in
 | Sample unallocated budget | 37 / 37 |
 | Sample completed comparisons analyzed | 37 / 37 |
 | Sample proposed-test presence | 37 / 37 |
-| Model calls / tokens / cost (submitted run, no key) | 0 / 0 / $0.00 |
-| Runtime | about 1 second for 500 requests |
+| Claude layer (submitted run) | 500 calls + 190 cached, 0 errors, 807k input / 325k output tokens, $9.80 |
+| Claude answers rejected by the locks (deterministic text kept) | 54 |
+| Claude judge, 50 cases (advisory, previous version) | answers 3.86, grounded 3.74, consistent 4.50, actionable 2.76, clarity 3.72 |
+| Runtime | about 2 s without a key; about 7 min with Claude (8 workers) |
 
 ## Submission files
 

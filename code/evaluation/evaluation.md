@@ -44,6 +44,10 @@ Verdict rule: any Decision failure, a funded variant outside the limit, or post-
 
 - Evaluator verdicts on the sample run: PASS 37, PASS_WITH_WARNINGS 0, FAIL 0
 
+## Model judge
+
+Not run: no ANTHROPIC_API_KEY in the environment. Run with credentials to add Claude's scores for answer quality, grounding, consistency, actionability and clarity.
+
 ## Verdict per scored case
 
 | case_id | verdict | evidence | reasoning | decision | notes |

@@ -1,19 +1,25 @@
 # Token usage and cost report
 
-Run: final full-dataset run that produced the submitted `output.csv`
-(`python3 code/main.py`, 500 requests from `dataset/marketing_requests.csv`, 1.3 s wall time).
+Run: full-dataset run that produced the submitted `output.csv`
+(`python3 code/main.py`, 500 requests from `dataset/marketing_requests.csv`, 1.38 s wall time).
+Model layer: no ANTHROPIC_API_KEY in the environment.
 
-| Provider | Model | Model calls | Input tokens | Output tokens | Total tokens | Estimated cost (USD) |
-| --- | --- | --- | --- | --- | --- | --- |
-| none (deterministic tools + rule-based planner) | n/a | 0 | 0 | 0 | 0 | 0.00 |
-| **Total** | | **0** | **0** | **0** | **0** | **0.00** |
+| Task | Model | Model calls | Answers reused from cache | Input tokens (all) | of which cache reads | Output tokens | Cost (USD) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| planner, tools, comparisons (deterministic) | none | 0 | 0 | 0 | 0 | 0 | 0.0000 |
+| **Total** | | **0** | **0** | **0** | **0** | **0** | **0.0000** |
 
 - Requests in the run: 500
 - Average tokens per request: 0.0
-- Estimated cost per request: $0.00
+- Cost per request: $0.0000
+- API errors: 0; refusals or truncations: 0;
+  answers rejected by the numbers lock: 0 (deterministic text kept for those)
 
-The agent calls no language model. Evidence retrieval, metric reconstruction,
-allocation, comparison analysis, creative inspection (ffprobe/Pillow metadata,
-catalog diffs, video segment metrics) and the written rationale are all
-produced by deterministic Python, so the run is fully reproducible and has no
-token cost. The evaluator is also deterministic and makes no model calls.
+No model was called, so no prices apply. Token counts come from each response's `usage` field.
+
+Every allocation, amount, metric and comparison is computed by deterministic
+Python before any model call. The optional Claude layer (`code/agent/llm.py`,
+`code/agent/enrich.py`) only rewrites the rationale, drafts copy for proposed
+tests and visually checks creatives for placement rules; each answer must pass
+a numbers lock (no number that is not already in the evidence) or the
+deterministic text is kept. With no credentials the run makes zero model calls.

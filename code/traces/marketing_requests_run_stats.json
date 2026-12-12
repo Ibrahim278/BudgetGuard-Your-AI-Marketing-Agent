@@ -1,6 +1,6 @@
 {
   "requests": 500,
-  "seconds": 1.01,
+  "seconds": 3.01,
   "model_calls": 0,
   "input_tokens": 0,
   "output_tokens": 0

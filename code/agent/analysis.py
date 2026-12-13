@@ -23,6 +23,22 @@ def add_days(d: str, n: int) -> str:
     return (date(y, m, dd) + timedelta(days=n)).isoformat()
 
 
+def last_day(d: dict) -> str:
+    """Uploaded results can cover a range of days; the challenge data has one date per delivery."""
+    return max(d["delivery_date"], d.get("delivery_end_date") or "")
+
+
+def fmt_days(d: dict) -> str:
+    """'on Nov 1' or 'from Nov 1 to Nov 28'."""
+    a, b = d["delivery_date"], last_day(d)
+    return f"on {fmt_date(a)}" if a == b else f"from {fmt_date(a)} to {fmt_date(b)}"
+
+
+def delivery_days(deliveries: list[dict]) -> int:
+    """How many different days these deliveries ran on. A mistyped end date can't make this loop for long."""
+    return len({add_days(d["delivery_date"], i) for d in deliveries for i in range(min(days_between(d["delivery_date"], last_day(d)), 366) + 1)})
+
+
 def days_between(a: str, b: str) -> int:
     ya, ma, da = (int(x) for x in a.split("-"))
     yb, mb, db = (int(x) for x in b.split("-"))

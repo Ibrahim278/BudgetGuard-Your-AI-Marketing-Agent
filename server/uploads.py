@@ -119,7 +119,7 @@ def validate_brief(b: dict) -> dict:
 SCHEMA = {
     "ads": "ad_id TEXT PRIMARY KEY, campaign_id TEXT, ad_copy TEXT, cta TEXT, media_path TEXT DEFAULT '', ad_source TEXT, brand TEXT",
     "case_scopes": "scope_id TEXT PRIMARY KEY, case_id TEXT, country TEXT, region TEXT, audience TEXT, platform TEXT, channel TEXT, device TEXT, os TEXT, language TEXT, age_band TEXT, eligible INTEGER, max_spend_usd REAL",
-    "delivery_report": "delivery_id TEXT PRIMARY KEY, scope_id TEXT, delivery_date TEXT, impressions INTEGER, clicks INTEGER, interactions INTEGER, video_starts INTEGER, spend_usd REAL, ad_id TEXT",
+    "delivery_report": "delivery_id TEXT PRIMARY KEY, scope_id TEXT, delivery_date TEXT, impressions INTEGER, clicks INTEGER, interactions INTEGER, video_starts INTEGER, spend_usd REAL, ad_id TEXT, delivery_end_date TEXT",
     "outcome_reports": "report_id TEXT PRIMARY KEY, delivery_id TEXT, event TEXT, stage TEXT, count INTEGER, reported_on TEXT, settles_on TEXT, measurement_definition TEXT",
     "secondary_reports": "report_id TEXT PRIMARY KEY, delivery_id TEXT, metric TEXT, numerator INTEGER, denominator INTEGER, window_days INTEGER, reported_on TEXT, settles_on TEXT",
     "ad_limits": "limit_id TEXT PRIMARY KEY, scope_id TEXT, ad_id TEXT, max_spend_usd REAL, remaining_capacity INTEGER, effective_on TEXT, reported_on TEXT, reason TEXT",
@@ -210,8 +210,8 @@ def _materialize(key: str, payload: str) -> str:
         did = f"delivery_{i}"
         day = r.get("delivery_date") or brief["as_of"]
         rep = r.get("reported_on") or (brief["as_of"] if brief["as_of"] < "2100" else day)
-        dbs["delivery_report"].execute("insert into delivery_report values (?,?,?,?,?,?,?,?,?)", (
-            did, sid, day, int(r.get("impressions") or 0), int(r.get("clicks") or 0), None, None, r["spend_usd"], r["ad_id"]))
+        dbs["delivery_report"].execute("insert into delivery_report values (?,?,?,?,?,?,?,?,?,?)", (
+            did, sid, day, int(r.get("impressions") or 0), int(r.get("clicks") or 0), None, None, r["spend_usd"], r["ad_id"], r.get("delivery_end_date") or None))
         dbs["outcome_reports"].execute("insert into outcome_reports values (?,?,?,?,?,?,?,?)", (
             f"outcome-report_{i}", did, brief["success_event"], "outcome", int(r["outcomes"]), rep, None, None))
         if brief["secondary_metric"] and r.get("guardrail_numerator") is not None:

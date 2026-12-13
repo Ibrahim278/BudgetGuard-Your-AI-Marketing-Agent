@@ -120,7 +120,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       signInWith: async (provider) => {
         if (!supabase) throw new Error("Sign-in is not configured on this deployment.");
-        const { error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo: `${location.origin}/account` } });
+        const { error } = await supabase.auth.signInWithOAuth({
+          provider,
+          // Always show the account chooser; otherwise Google and GitHub silently reuse the last account.
+          options: { redirectTo: `${location.origin}/account`, queryParams: { prompt: "select_account" } },
+        });
         if (error) throw error;
       },
       signOut: async () => {

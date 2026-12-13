@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import Link from "next/link";
 import { Suspense } from "react";
 import { Nav } from "@/components/Nav";
 import { AuthProvider } from "@/lib/auth";
@@ -29,7 +30,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </Suspense>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
         <footer className="no-print border-t border-zinc-200 py-6 text-center text-xs text-zinc-500">
-          BudgetGuard · evidence-first ad budget planning · every plan checked by an independent evaluator
+          BudgetGuard · evidence-first ad budget planning · every plan checked by an independent evaluator ·{" "}
+          <Link href="/privacy" className="underline hover:text-zinc-900">Privacy policy</Link>
         </footer>
         </AuthProvider>
       </body>

@@ -8,6 +8,12 @@ test("home lists all clients and the evaluator result", async ({ page }) => {
   await expect(page.locator('a[href^="/clients/"]')).toHaveCount(30);
 });
 
+test("the home page links to the privacy policy", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Privacy policy" }).click();
+  await expect(page.getByRole("heading", { name: "How we use Google user data" })).toBeVisible();
+});
+
 test("what-if re-plans and updates the URL", async ({ page }) => {
   await page.goto("/cases/case_37");
   await expect(page.getByText("Recommended budget split")).toBeVisible();

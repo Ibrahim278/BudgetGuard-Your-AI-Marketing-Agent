@@ -3,12 +3,13 @@
 import os
 from typing import Any, Callable
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from . import alerts as al
 from . import connectors as cx
 from . import db
+from . import export as ex
 from . import uploads as up
 from .auth import accounts_enabled, supabase_url
 from .workspaces import current_member
@@ -50,9 +51,9 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
             u = db.get("uploads", case_id[len(UPLOAD):], workspace_id=workspace_id)
             if not u:
                 raise HTTPException(404, "upload not found")
-            over = {k: v for k, v in scenario.items() if k in ("budget_usd", "secondary_limit_pct") and v is not None}
+            over = {k: v for k, v in scenario.items() if k in ("budget_usd", "secondary_limit_pct", "evidence_guard") and v is not None}
             return plan_upload(u["brief"], u["rows"], over), case_id
-        res = plan_request({"case_id": case_id, **{k: v for k, v in scenario.items() if k in ("budget_usd", "secondary_limit_pct", "as_of")}}, None)
+        res = plan_request({"case_id": case_id, **{k: v for k, v in scenario.items() if k in ("budget_usd", "secondary_limit_pct", "as_of", "evidence_guard") and v is not None}}, None)
         return res, res["request"]["campaign_id"]
 
     @r.post("/reviews")
@@ -112,6 +113,7 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
     class UploadPlanIn(BaseModel):
         budget_usd: float | None = Field(None, ge=0)
         secondary_limit_pct: float | None = Field(None, ge=0, le=100)
+        evidence_guard: bool = True
 
     @r.post("/uploads/{upload_id}/plan")
     def plan_saved(upload_id: str, body: UploadPlanIn, user: dict = Depends(current_member)) -> dict:
@@ -119,6 +121,14 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
         if not u:
             raise HTTPException(404, "upload not found")
         return plan_upload(u["brief"], u["rows"], body.model_dump(exclude_none=True)) | {"upload": {k: u[k] for k in ("id", "name", "source", "created_at")}}
+
+    @r.post("/uploads/{upload_id}/export/{fmt}")
+    def export_saved(upload_id: str, fmt: str, body: UploadPlanIn, user: dict = Depends(current_member)) -> Response:
+        res = plan_saved(upload_id, body, user)
+        approved = next((v for v in db.list_rows("reviews", workspace_id=user["workspace_id"], case_id=UPLOAD + upload_id)
+                         if v["status"] == "approved"), None)
+        note = f"approved by {approved['user_email']} on {str(approved['created_at'])[:10]}" if approved else None
+        return ex.response(res, fmt, note)
 
     @r.delete("/uploads/{upload_id}")
     def delete_upload(upload_id: str, user: dict = Depends(current_member)) -> dict:
@@ -206,18 +216,19 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
 
     # -- ad platform connectors ------------------------------------------------------
     class ConnectionIn(BaseModel):
-        platform: str = Field(pattern="^(meta|google_ads)$")
+        platform: str = Field(pattern="^(meta|google_ads|simulated)$")
         account_id: str = Field(min_length=3, max_length=64)
         credentials: dict
         settings: dict = Field(default_factory=dict)
 
     @r.post("/connections")
     def add_connection(body: ConnectionIn, user: dict = Depends(current_member)) -> dict:
-        missing = [k for k in cx.REQUIRED_CREDS[body.platform] if not body.credentials.get(k)]
+        missing = cx.missing_credentials(body.platform, body.credentials)
         if missing:
             raise HTTPException(422, f"missing credentials: {', '.join(missing)}")
         try:
-            sealed = cx.seal(body.credentials)
+            # the simulated feed has no secrets, so it works without SPENDGUARD_SECRET_KEY
+            sealed = "" if body.platform == "simulated" else cx.seal(body.credentials)
         except cx.ConnectorError as e:
             raise HTTPException(503, str(e)) from e
         return db.add("connections", user, platform=body.platform, account_id=body.account_id, secret=sealed, settings=body.settings)
@@ -258,7 +269,7 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
             settings: dict[str, Any] = {**(c.get("settings") or {}), "account_id": c["account_id"], "since": body.since, "until": until}
             if body.outcome_action:
                 settings["outcome_action"] = body.outcome_action
-            rows = cx.FETCHERS[c["platform"]](cx.unseal(c["secret"]), settings)
+            rows = cx.FETCHERS[c["platform"]](cx.unseal(c["secret"]) if c["secret"] else {}, settings)
         except up.UploadError as e:
             raise HTTPException(422, str(e)) from e
         except cx.ConnectorError as e:

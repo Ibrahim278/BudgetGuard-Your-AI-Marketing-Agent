@@ -3,6 +3,7 @@ portfolio roll-ups and the A/B gallery. Nothing here changes an allocation."""
 from __future__ import annotations
 
 import math
+import os
 from typing import Any, Callable
 
 Z95 = 1.96
@@ -39,6 +40,13 @@ def confidence(metric: dict) -> dict:
         out["flags"].append(f"secondary rate rests on {sec['denominator']} observations")
     out["level"] = "low" if len(out["flags"]) >= 2 or any("straddles" in f for f in out["flags"]) else ("medium" if out["flags"] else "high")
     return out
+
+
+def evidence_policy() -> dict:
+    """Product rules: an ad with n settled outcomes takes at most n / full_outcomes of a budget, and ads
+    are ranked on a conservative cost per outcome. Opt-in: 35 of the 37 worked sample answers give over
+    20% to an ad under 30 outcomes, so the threshold is a starting point to tune with the replay harness."""
+    return {"full_outcomes": int(os.environ.get("SPENDGUARD_EVIDENCE_FULL_OUTCOMES", "30")), "conservative_rank": True}
 
 
 def annotate_confidence(plan: dict) -> dict[str, dict]:

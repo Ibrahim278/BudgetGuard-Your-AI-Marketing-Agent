@@ -101,8 +101,8 @@ drafts creative copy, but it can never change a number.
 - **Team workspaces**: everyone gets a personal workspace; create agency workspaces and invite teammates with one-time links (optionally locked to an email, owner/admin/member roles). Approvals, comments, datasets, alerts and connections are shared inside a workspace.
 - **Review queue**: every client's latest plan and every saved dataset with the team's latest decision, sortable by what is closest to its guardrail, most money held back or still awaiting a decision.
 - **Alerts**: per-client rules (guardrail cushion, held-back money, pending results) and **"new results change the approved plan"** for your own data, checked daily by a Vercel cron and posted to Slack.
-- **Ad platform connectors**: pull ad-level results from Meta and Google Ads into a dataset or refresh an existing one (credentials encrypted at rest). A settling window skips the newest days, which the platforms keep revising, and a refresh keeps the guardrail counts you uploaded by CSV.
-- **Exports, search and polish**: CSV and print-to-PDF exports, search and filters over all 537 requests, an A/B test gallery, dark mode, a mobile menu and a "How it works" page.
+- **Ad platform connectors**: pull ad-level results from Meta and Google Ads into a dataset or refresh an existing one (credentials encrypted at rest). Google Ads signs in with a service account key or an OAuth refresh token; no developer token is needed since Google retired them in September 2026. A **simulated feed** demos the whole flow without an ad account. A settling window skips the newest days, which the platforms keep revising, and a refresh keeps the guardrail counts you uploaded by CSV.
+- **Exports, search and polish**: a one-page client PDF and a spreadsheet-safe CSV (cells that would run as formulas are neutralised) for any plan or what-if, search and filters over all 537 requests, an A/B test gallery, dark mode, a mobile menu and a "How it works" page.
 
 | Home | Plan view |
 | --- | --- |
@@ -124,6 +124,25 @@ drafts creative copy, but it can never change a number.
 
 Full reports: [`code/evaluation/evaluation.md`](code/evaluation/evaluation.md) and
 [`code/evaluation/usage_report.md`](code/evaluation/usage_report.md).
+
+### What these numbers do and don't show
+
+The 37 samples were the development set, so 37 / 37 shows the rules fit them, not that they generalise. The 500 have
+no answer key, so PASS means "consistent with the evaluator's rules", and the evaluator was built alongside the planner.
+Two audits found gaps the evaluator shared with the planner: no limit on spending against a small sample, and no check
+that the best ad was chosen (it caught 19 of 240 deliberately worse picks). The product now has:
+
+- **Evidence rules** (on for uploaded clients, off for the HackerRank requests): an ad with *n* settled outcomes gets at
+  most *n*/30 of the budget, and ads rank on a conservative cost per outcome (Poisson lower bound), not the raw average.
+- **An independent risk check** in the evaluator: more than 50% of a budget on an ad with under 30 settled outcomes is a
+  warning (`--risk`; 34 of the 500 submitted plans trip it).
+- **A guardrail freshness check**: guardrail counts must cover the same deliveries as the outcomes and be no more than
+  7 days older, or a plan on your own data FAILs.
+- **A replay harness** ([`code/evaluation/replay.py`](code/evaluation/replay.py) → [`replay.md`](code/evaluation/replay.md)):
+  re-plans every request with its cutoff moved back 0, 7, 14 and 28 days, seeing only reports that existed then, and scores
+  each plan against every report that settled later. On the 500: no funded dollar breached its guardrail under settled
+  numbers at the real cutoff, 2 plans did a week earlier, and planning earlier mostly means holding money back.
+  The dataset has few late reports, so this is a weak held-out test; real client history would make it a strong one.
 
 ## Architecture
 
@@ -295,6 +314,7 @@ npm run dev                                    # http://localhost:3000
 | POST | `/api/py/curve` | Budget sweep for one request |
 | GET | `/api/py/ab-tests` | Every completed A/B test, rebuilt arm by arm |
 | POST | `/api/py/ask` | `{question, campaign_id?}` → plan for a plain-English question |
+| POST | `/api/py/export/{pdf,csv}` | Download a plan (same body as `/plan`); `/api/py/uploads/{id}/export/{fmt}` for saved datasets |
 | POST | `/api/py/uploads/preview` | Plan an uploaded CSV without saving it |
 | GET, POST | `/api/py/reviews`, `/api/py/comments` | Decisions and comments on a plan (signed in) |
 | GET, POST | `/api/py/uploads`, `/api/py/uploads/{id}/plan` | Saved datasets (signed in) |

@@ -15,11 +15,11 @@ from typing import Any
 
 REQUIRED = ["ad_id", "market", "platform", "spend_usd", "outcomes"]
 OPTIONAL = ["ad_copy", "cta", "country", "audience", "channel", "os", "language", "max_spend_usd",
-            "guardrail_numerator", "guardrail_denominator", "reported_on", "delivery_date", "impressions", "clicks"]
+            "guardrail_numerator", "guardrail_denominator", "reported_on", "delivery_date", "impressions", "clicks", "guardrail_reported_on"]
 TEMPLATE = ",".join(REQUIRED + OPTIONAL) + "\n" + (
-    "ad_1,California,Facebook,420,61,Try the new trainer,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,22,380,2026-11-20,2026-11-10,52000,1300\n"
-    "ad_2,California,Facebook,410,48,Built for everyday miles,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,17,350,2026-11-20,2026-11-10,50000,1100\n"
-    "ad_1,New York,Instagram,300,30,Try the new trainer,Shop Now,US,adults 25-44,instagram_feed,iOS,en-US,100,25,240,2026-11-20,2026-11-10,40000,900\n")
+    "ad_1,California,Facebook,420,61,Try the new trainer,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,22,380,2026-11-20,2026-11-10,52000,1300,\n"
+    "ad_2,California,Facebook,410,48,Built for everyday miles,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,17,350,2026-11-20,2026-11-10,50000,1100,\n"
+    "ad_1,New York,Instagram,300,30,Try the new trainer,Shop Now,US,adults 25-44,instagram_feed,iOS,en-US,100,25,240,2026-11-20,2026-11-10,40000,900,\n")
 
 OBJECTIVES = {"cost_per_outcome", "net_value"}
 OPERATORS = {"<=", "<", ">=", ">"}
@@ -156,7 +156,7 @@ def _materialize(key: str, payload: str) -> str:
         if brief["secondary_metric"] and r.get("guardrail_numerator") is not None:
             dbs["secondary_reports"].execute("insert into secondary_reports values (?,?,?,?,?,?,?,?)", (
                 f"secondary-report_{i}", did, brief["secondary_metric"], int(r["guardrail_numerator"]),
-                int(r["guardrail_denominator"]), 7, rep, None))
+                int(r["guardrail_denominator"]), 7, r.get("guardrail_reported_on") or rep, None))
     for sid, cap in caps.items():
         dbs["case_scopes"].execute("update case_scopes set max_spend_usd=? where scope_id=?", (cap, sid))
     for c in dbs.values():

@@ -39,6 +39,8 @@ from agent.tools import DataStore, Tools, Trace, load_requests  # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 from server import ask as asker, insights  # noqa: E402
+from server import evidence as evidence_mod  # noqa: E402
+from server import export as exporter  # noqa: E402
 from server import uploads as uploader  # noqa: E402
 from server.accounts import make_router  # noqa: E402
 from server.workspaces import make_router as make_workspace_router  # noqa: E402
@@ -182,6 +184,7 @@ class PlanRequest(BaseModel):
     budget_usd: float | None = Field(None, ge=0, le=10_000_000)
     secondary_limit_pct: float | None = Field(None, ge=0, le=100)
     as_of: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    evidence_guard: bool = False   # cap ads with thin evidence (product rule; off for the HackerRank requests)
 
 
 def _apply(body: PlanRequest) -> tuple[dict, dict]:
@@ -199,6 +202,9 @@ def _apply(body: PlanRequest) -> tuple[dict, dict]:
     if body.as_of is not None:
         req["as_of"] = body.as_of
         overrides["as_of"] = body.as_of
+    if body.evidence_guard:
+        req["evidence_policy"] = insights.evidence_policy()
+        overrides["evidence_guard"] = True
     return req, overrides
 
 
@@ -206,7 +212,7 @@ def _respond(req: dict, overrides: dict, res: dict) -> dict[str, Any]:
     row = res["row"]
     # score the live plan with the same evaluator used for the submission
     mod, raw = evaluator()
-    ev = mod.evaluate_case(raw, req, row_to_csv(row), res["trace"], set(requests_by_id()))
+    ev = mod.evaluate_case(raw, req, row_to_csv(row), res["trace"], set(requests_by_id()), risk=True)
     s = store()
     scope_ids = {sc["scope_id"] for sc in s.scopes_by_case.get(req["case_id"], [])}
     ad_ids = {m["ad_variant_id"] for m in row["decision_metrics_json"]} | {a["ad_variant_id"] for a in row["allocations_json"]}
@@ -223,9 +229,23 @@ def _respond(req: dict, overrides: dict, res: dict) -> dict[str, Any]:
         "trace": res["trace"],
         "confidence": insights.annotate_confidence(row),
         "expected": insights.expected_results(row),
-        "evaluation": {"verdict": ev["verdict"],
-                       "checks": [{"area": a, "name": n, "ok": ok, "detail": d} for a, n, ok, d in ev["checks"]]},
+        **_evidence_and_freshness(s, req, row, {"verdict": ev["verdict"],
+                                                "checks": [{"area": a, "name": n, "ok": ok, "detail": d} for a, n, ok, d in ev["checks"]]}),
     }
+
+
+def _evidence_and_freshness(data_store, req: dict, row: dict, evaluation: dict, loud: bool = False) -> dict:
+    """Evidence beside each option, and a check that a funded ad's guardrail data matches its outcomes.
+    Your own data (loud=True): a stale or partial guardrail FAILs the plan. Demo cases: a warning, so the
+    HackerRank plans stay comparable with their submitted verdicts."""
+    ev_rows = evidence_mod.evidence_rows(data_store, req, row)
+    stale = evidence_mod.stale_funded(ev_rows)
+    checks = evaluation["checks"] + [{"area": "Decision", "name": "guardrail data covers the same deliveries and dates as the outcomes",
+                                      "ok": not stale, "detail": "; ".join(stale)}]
+    verdict = evaluation["verdict"]
+    if stale:
+        verdict = "FAIL" if loud else ("PASS_WITH_WARNINGS" if verdict == "PASS" else verdict)
+    return {"evidence": ev_rows, "evaluation": {"verdict": verdict, "checks": checks}}
 
 
 @router.post("/plan")
@@ -233,6 +253,12 @@ def plan(body: PlanRequest) -> dict[str, Any]:
     """Run the deterministic planner for a case, with optional what-if overrides."""
     req, overrides = _apply(body)
     return _respond(req, overrides, build_row(store(), req))
+
+
+@router.post("/export/{fmt}")
+def export_plan(fmt: str, body: PlanRequest) -> Response:
+    """The plan (with any what-if overrides) as a one-page client PDF or a spreadsheet-safe CSV."""
+    return exporter.response(plan(body), fmt)
 
 
 @router.post("/explain")
@@ -480,6 +506,8 @@ def _plan_upload(brief: dict, rows: list[dict], overrides: dict) -> dict:
     up_dir = uploader.dataset_for(brief, rows)
     up_store = DataStore(up_dir)
     req = uploader.request_for(brief, overrides.get("budget_usd"), overrides.get("secondary_limit_pct"), overrides.get("as_of"))
+    if overrides.get("evidence_guard", True):   # on for your own clients; off only if you turn it off
+        req["evidence_policy"] = insights.evidence_policy()
     res = build_row(up_store, req)
     row = res["row"]
     scope_ids = {m["scope"]["scope_id"] for m in row["decision_metrics_json"]} | {a["scope"]["scope_id"] for a in row["allocations_json"]}
@@ -488,12 +516,12 @@ def _plan_upload(brief: dict, rows: list[dict], overrides: dict) -> dict:
             "ads": {a["ad_variant_id"]: _ad_view(up_store.ads[a["ad_variant_id"]]) for a in row["decision_metrics_json"] if a["ad_variant_id"] in up_store.ads},
             "plan": row, "trace": res["trace"], "confidence": insights.annotate_confidence(row),
             "expected": insights.expected_results(row),
-            "evaluation": _evaluate_on(up_dir, req, row, res["trace"])}
+            **_evidence_and_freshness(up_store, req, row, _evaluate_on(up_dir, req, row, res["trace"]), loud=True)}
 
 
 def _evaluate_on(data_dir: Path, req: dict, row: dict, trace: dict) -> dict:
     mod, _ = evaluator()
-    ev = mod.evaluate_case(mod.Raw(data_dir), req, row_to_csv(row), trace, {req["case_id"]})
+    ev = mod.evaluate_case(mod.Raw(data_dir), req, row_to_csv(row), trace, {req["case_id"]}, risk=True)
     return {"verdict": ev["verdict"], "checks": [{"area": a, "name": n, "ok": ok, "detail": d} for a, n, ok, d in ev["checks"]]}
 
 

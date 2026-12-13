@@ -123,6 +123,22 @@ export type PlanResponse = {
   evaluation: { verdict: string; checks: Check[] };
   confidence: Record<string, Confidence>;
   expected: { expected_outcomes: number; expected_value_usd: number };
+  evidence?: Record<string, Evidence>;
+};
+
+export type Evidence = {
+  funded: boolean;
+  cutoff: string;
+  settled_outcomes: number | null;
+  outcome_status: string;
+  guardrail_status: string | null;
+  deliveries_from: string | null;
+  deliveries_to: string | null;
+  outcomes_reported_on: string | null;
+  guardrail_reported_on: string | null;
+  guardrail_window_days: number | null;
+  fresh: boolean;
+  issues: string[];
 };
 
 export type EvaluationSummary = {
@@ -139,7 +155,7 @@ export async function fetcher<T>(url: string): Promise<T> {
   return res.json();
 }
 
-export type PlanBody = { case_id: string; budget_usd?: number; secondary_limit_pct?: number; as_of?: string };
+export type PlanBody = { case_id: string; budget_usd?: number; secondary_limit_pct?: number; as_of?: string; evidence_guard?: boolean };
 export type Health = { ok: boolean; llm: { enabled: boolean; model: string | null } };
 export const useHealth = () => useSWR<Health>("/api/py/health", fetcher);
 

@@ -116,7 +116,14 @@ def stated_shared_cap(req: dict) -> tuple[list[str], float] | None:
     return (re.findall(r"ad_\d+", m.group(1)), caps[-1][1]) if caps else None
 
 
-def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: set[str]) -> dict:
+# The evaluator's own risk rule, separate from anything the planner enforces: flag any plan that puts
+# more than RISK_MAX_SHARE of the budget on one ad backed by fewer than RISK_MIN_OUTCOMES settled outcomes
+# (recomputed from raw rows). A warning, never a FAIL. Off for the HackerRank report so it reproduces.
+RISK_MIN_OUTCOMES = 30
+RISK_MAX_SHARE = 0.5
+
+
+def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: set[str], risk: bool = False) -> dict:
     checks: list[tuple[str, str, bool, str]] = []  # (area, name, ok, detail)
 
     def chk(area, name, ok, detail=""):
@@ -219,6 +226,16 @@ def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: 
         if used > sc[1] + 1e-9:
             viol.append("shared cap exceeded")
     chk("Decision", "eligibility, scope caps, ad limits and shared caps respected", not viol, "; ".join(viol))
+    ev = req.get("evidence_policy")
+    if ev:  # optional product rule; HackerRank requests never carry it
+        thin = []
+        for a in allocs:
+            rm = raw.ad_metrics(a["ad_variant_id"], a["scope"]["scope_id"], req)
+            n = rm["outcomes"] or 0
+            if n < int(ev["full_outcomes"]) and float(a["allocation_usd"]) > float(req["budget_usd"]) * n / int(ev["full_outcomes"]) + 1e-9:
+                thin.append(f"{a['ad_variant_id']} has {n} settled outcomes but gets {float(a['allocation_usd']):.2f}")
+        chk("Decision", f"thin evidence capped (an ad with n settled outcomes gets at most n/{ev['full_outcomes']} of the budget)",
+            not thin, "; ".join(thin))
     # no better qualifying option skipped while money is left over
     skipped = []
     if un > 0.5 and not re.search(r"no partial blocks|full-budget alternatives|at most one", req["question"], re.I):
@@ -243,6 +260,18 @@ def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: 
     for qpat, apat in intents:
         if re.search(qpat, req["question"], re.I):
             chk("Reasoning", f"rationale answers the '{qpat.split('|')[0]}' ask", re.search(apat, row["rationale"]))
+    if risk and budget > 0:
+        concentrated = []
+        for a in allocs:
+            amt = float(a["allocation_usd"])
+            if amt <= budget * RISK_MAX_SHARE + 1e-9:
+                continue
+            n = raw.ad_metrics(a["ad_variant_id"], a["scope"]["scope_id"], req)["outcomes"] or 0
+            if n < RISK_MIN_OUTCOMES:
+                concentrated.append(f"{a['ad_variant_id']} in {a['scope']['scope_id']} gets {amt / budget:.0%} of the budget "
+                                    f"on {n} settled outcomes")
+        chk("Risk", f"no more than {RISK_MAX_SHARE:.0%} of the budget rests on an ad with under {RISK_MIN_OUTCOMES} settled outcomes",
+            not concentrated, "; ".join(concentrated))
     fails = [c for c in checks if not c[2]]
     critical = [c for c in fails if c[0] == "Decision" or c[1].startswith(("funded variants", "no evidence published"))]
     verdict = "FAIL" if critical else ("PASS_WITH_WARNINGS" if fails else "PASS")
@@ -279,7 +308,7 @@ def load_traces(path: Path) -> dict:
     return {json.loads(l)["case_id"]: json.loads(l) for l in open(path, encoding="utf-8")}
 
 
-def run_eval(requests: Path, output: Path, traces: Path) -> list[dict]:
+def run_eval(requests: Path, output: Path, traces: Path, risk: bool = False) -> list[dict]:
     raw = Raw(DATA)
     reqs = list(csv.DictReader(open(requests, encoding="utf-8")))
     rows = {r["case_id"]: r for r in csv.DictReader(open(output, encoding="utf-8"))}
@@ -291,7 +320,7 @@ def run_eval(requests: Path, output: Path, traces: Path) -> list[dict]:
         if row is None:
             results.append({"case_id": req["case_id"], "verdict": "FAIL", "checks": [("Format", "row present", False, "missing")]})
             continue
-        results.append(evaluate_case(raw, req, row, tr.get(req["case_id"]), case_ids))
+        results.append(evaluate_case(raw, req, row, tr.get(req["case_id"]), case_ids, risk=risk))
     return results
 
 
@@ -363,13 +392,14 @@ def main() -> None:
     ap.add_argument("--requests", default=str(DATA / "marketing_requests.csv"))
     ap.add_argument("--output", default=str(ROOT / "output.csv"))
     ap.add_argument("--traces", default=str(CODE / "traces" / "marketing_requests_traces.jsonl"))
+    ap.add_argument("--risk", action="store_true", help="also run the evaluator's own thin-evidence risk check (warnings)")
     ap.add_argument("--samples", action="store_true", help="also run the agent on the sample requests and grade against gold")
     ap.add_argument("--report", default=str(HERE / "evaluation.md"))
     ap.add_argument("--judge", choices=["auto", "on", "off"], default="auto",
                     help="Claude judge for the written plan (auto: only when credentials are present)")
     ap.add_argument("--judge-every", type=int, default=10, help="grade every Nth case_id")
     a = ap.parse_args()
-    results = run_eval(Path(a.requests), Path(a.output), Path(a.traces))
+    results = run_eval(Path(a.requests), Path(a.output), Path(a.traces), risk=a.risk)
     contract = contract_checks(Path(a.output), Path(a.requests))
     gold = sample_results = None
     if a.samples:

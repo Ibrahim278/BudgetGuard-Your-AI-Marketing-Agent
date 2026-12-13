@@ -5,3 +5,4 @@ sqlalchemy>=2.0          # reviews, comments, uploads, alerts, connections (SQLi
 psycopg[binary]>=3.2     # Postgres driver for Supabase
 cryptography>=42         # encrypts ad-platform credentials at rest
 anthropic>=2.20          # optional Claude layer, used only when SPENDGUARD_WEB_LLM=on
+reportlab>=4.2          # one-page client PDF export

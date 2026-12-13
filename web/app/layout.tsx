@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 import { Nav } from "@/components/Nav";
+import { AuthProvider } from "@/lib/auth";
+import { AccountButton } from "@/components/SignIn";
 import { themeScript } from "@/components/ThemeToggle";
 import "./globals.css";
 
@@ -21,13 +23,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="flex min-h-full flex-col font-sans">
+        <AuthProvider>
         <Suspense fallback={<div className="h-14 border-b border-zinc-200" />}>
-          <Nav />
+          <Nav auth={<AccountButton />} />
         </Suspense>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
         <footer className="no-print border-t border-zinc-200 py-6 text-center text-xs text-zinc-500">
           SpendGuard · evidence-first ad budget planning · every plan checked by an independent evaluator
         </footer>
+        </AuthProvider>
       </body>
     </html>
   );

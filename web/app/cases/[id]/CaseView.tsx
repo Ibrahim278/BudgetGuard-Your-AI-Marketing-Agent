@@ -10,6 +10,7 @@ import { PlanDetails } from "@/components/PlanDetails";
 import { Badge, ErrorBox, Loading, Section } from "@/components/ui";
 import { BudgetCurve } from "@/components/BudgetCurve";
 import { ExportButtons } from "@/components/Export";
+import { ReviewPanel } from "@/components/ReviewPanel";
 
 function useDebounced<T>(value: T, ms = 250) {
   const [v, setV] = useState(value);
@@ -138,6 +139,11 @@ export default function CaseView() {
           />
         </Section>
       </div>
+
+      <ReviewPanel
+        caseId={id}
+        scenario={isBase ? {} : { budget_usd: current.budget_usd, secondary_limit_pct: current.secondary_limit_pct, as_of: current.as_of }}
+      />
 
       <PlanDetails data={data} submitted={isBase ? submitted.data : undefined} />
 

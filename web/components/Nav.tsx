@@ -10,6 +10,7 @@ const LINKS = [
   ["/ask", "Ask"],
   ["/compare", "Compare"],
   ["/tests", "A/B tests"],
+  ["/upload", "Upload"],
   ["/evaluation", "Evaluation"],
   ["/about", "How it works"],
 ] as const;

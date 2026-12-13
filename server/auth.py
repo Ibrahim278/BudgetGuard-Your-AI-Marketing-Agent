@@ -24,7 +24,10 @@ def supabase_url() -> str | None:
 
 
 def supabase_key() -> str | None:
-    return os.environ.get("SUPABASE_ANON_KEY") or os.environ.get("NEXT_PUBLIC_SUPABASE_ANON_KEY")
+    for name in ("SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY"):
+        if os.environ.get(name):
+            return os.environ[name]
+    return None
 
 
 def dev_auth() -> bool:

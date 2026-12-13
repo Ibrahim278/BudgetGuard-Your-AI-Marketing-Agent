@@ -65,3 +65,13 @@ def test_poisson_lower_bound():
     import importlib
     planner = importlib.import_module("agent.planner")
     assert planner.poisson_lower(0) == 0 and 1 < planner.poisson_lower(6) < 3 and 350 < planner.poisson_lower(400) < 400
+
+
+def test_evaluator_flags_thin_concentration_on_its_own():
+    """Without the planner rule, the evaluator's own risk check still warns about the 6-order ad."""
+    u = client.post("/api/py/uploads", headers=H, json={"name": "risk", "brief": BRIEF, "csv": CSV}).json()
+    off = client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={"evidence_guard": False}).json()
+    risk = next(c for c in off["evaluation"]["checks"] if c["area"] == "Risk")
+    assert not risk["ok"] and "6 settled outcomes" in risk["detail"] and off["evaluation"]["verdict"] == "PASS_WITH_WARNINGS"
+    on = client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={"evidence_guard": True}).json()
+    assert next(c for c in on["evaluation"]["checks"] if c["area"] == "Risk")["ok"]

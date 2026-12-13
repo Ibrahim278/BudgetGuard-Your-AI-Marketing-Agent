@@ -211,7 +211,7 @@ def _respond(req: dict, overrides: dict, res: dict) -> dict[str, Any]:
     row = res["row"]
     # score the live plan with the same evaluator used for the submission
     mod, raw = evaluator()
-    ev = mod.evaluate_case(raw, req, row_to_csv(row), res["trace"], set(requests_by_id()))
+    ev = mod.evaluate_case(raw, req, row_to_csv(row), res["trace"], set(requests_by_id()), risk=True)
     s = store()
     scope_ids = {sc["scope_id"] for sc in s.scopes_by_case.get(req["case_id"], [])}
     ad_ids = {m["ad_variant_id"] for m in row["decision_metrics_json"]} | {a["ad_variant_id"] for a in row["allocations_json"]}
@@ -506,7 +506,7 @@ def _plan_upload(brief: dict, rows: list[dict], overrides: dict) -> dict:
 
 def _evaluate_on(data_dir: Path, req: dict, row: dict, trace: dict) -> dict:
     mod, _ = evaluator()
-    ev = mod.evaluate_case(mod.Raw(data_dir), req, row_to_csv(row), trace, {req["case_id"]})
+    ev = mod.evaluate_case(mod.Raw(data_dir), req, row_to_csv(row), trace, {req["case_id"]}, risk=True)
     return {"verdict": ev["verdict"], "checks": [{"area": a, "name": n, "ok": ok, "detail": d} for a, n, ok, d in ev["checks"]]}
 
 

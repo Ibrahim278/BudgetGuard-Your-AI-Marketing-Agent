@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { money, useClients } from "@/lib/api";
+import { money, plural, useClients } from "@/lib/api";
 import { jsonOrThrow, useAuth, useAuthed } from "@/lib/auth";
 import { BriefForm, EMPTY_BRIEF, type Brief } from "@/components/BriefForm";
 import { SignInCard } from "@/components/SignIn";
 import { Team, WorkspaceSwitcher } from "@/components/Team";
-import { LoadError, Loading, Section } from "@/components/ui";
+import { VerdictText, type Verdict } from "@/components/PlanVsActual";
+import { LoadError, Loading, Section, Stat } from "@/components/ui";
 
 type Review = { id: string; case_id: string; status: string; comment: string | null; created_at: string; snapshot: { budget_usd: string; unallocated_usd: number } };
 type Upload = { id: string; name: string; source: string; created_at: string; row_count: number; brief: { brand: string; budget_usd: number } };
@@ -14,7 +15,7 @@ type Alert = { id: string; campaign_id: string; kind: string; threshold: number 
 type Platform = "meta" | "google_ads" | "simulated";
 type Conn = { id: string; platform: string; account_id: string; created_at: string; last_sync_at: string | null };
 
-const TABS = ["History", "Datasets", "Alerts", "Connections", "Team"] as const;
+const TABS = ["History", "Datasets", "Track record", "Alerts", "Connections", "Team"] as const;
 const caseHref = (id: string) => (id.startsWith("upload:") ? `/uploads/${id.slice(7)}` : `/cases/${id}`);
 const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 
@@ -60,6 +61,35 @@ function Datasets() {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+type Tracked = { case_id: string; brand: string; success_event: string; delivered_from: string; delivered_to: string; spend_usd: number; outcomes: number; expected_outcomes: number; verdict: Verdict; guardrail_kept: number; guardrail_judged: number };
+type Track = { items: Tracked[]; plans: number; spend_usd: number; verdicts: Record<Verdict, number>; guardrail_kept: number; guardrail_judged: number };
+
+function TrackRecord() {
+  const { data, error } = useAuthed<Track>("/api/py/track-record");
+  if (error) return <LoadError error={error} />;
+  if (!data) return <Loading />;
+  if (!data.plans) return <p className="text-sm text-zinc-500">No results yet. Approve a plan on one of your datasets, let it run, then enter the real numbers under “Plan vs. actual” on that page.</p>;
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat label="Plans with results" value={data.plans} hint={`${money(data.spend_usd)} spent`} />
+        <Stat label="In line or better" value={`${data.verdicts.in_line + data.verdicts.better} of ${data.plans - data.verdicts.unknown}`} hint={data.verdicts.unknown ? `${data.verdicts.unknown} with too little data to judge` : "compared with what each plan expected"} />
+        <Stat label="Within the guardrail" value={data.guardrail_judged ? `${data.guardrail_kept} of ${data.guardrail_judged}` : "—"} hint="funded ads whose results have settled" />
+      </div>
+      <ul className="divide-y divide-zinc-100 text-sm">
+        {data.items.map((t, i) => (
+          <li key={i} className="flex flex-wrap items-center gap-3 py-2">
+            <Link href={caseHref(t.case_id)} className="font-medium text-brand hover:underline">{t.brand}</Link>
+            <span className="text-zinc-500">{t.delivered_from} to {t.delivered_to} · {money(t.spend_usd)}</span>
+            <span>{t.outcomes.toLocaleString()} {plural(t.success_event)}, {t.expected_outcomes.toLocaleString()} expected</span>
+            <span className="ml-auto"><VerdictText v={t.verdict} /></span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -271,14 +301,15 @@ export default function AccountPage() {
         <span className="ml-auto"><WorkspaceSwitcher /></span>
         <button onClick={signOut} className=" rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50">Sign out</button>
       </div>
-      <div className="flex gap-1 border-b border-zinc-200">
+      <div className="flex gap-1 overflow-x-auto border-b border-zinc-200">
         {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === t ? "border-brand font-medium" : "border-transparent text-zinc-500 hover:text-zinc-800"}`}>{t}</button>
+          <button key={t} onClick={() => setTab(t)} className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === t ? "border-brand font-medium" : "border-transparent text-zinc-500 hover:text-zinc-800"}`}>{t}</button>
         ))}
       </div>
       <Section title={tab}>
         {tab === "History" && <History />}
         {tab === "Datasets" && <Datasets />}
+        {tab === "Track record" && <TrackRecord />}
         {tab === "Alerts" && <Alerts />}
         {tab === "Connections" && <Connections />}
         {tab === "Team" && <Team />}

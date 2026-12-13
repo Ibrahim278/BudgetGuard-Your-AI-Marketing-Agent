@@ -29,6 +29,8 @@ export function Nav({ auth }: { auth?: React.ReactNode }) {
       {label}
     </Link>
   );
+  // A client opening a shared plan has no account: show the name, not the app's menus.
+  const bare = path === "/share";
   return (
     <header className="no-print sticky top-0 z-20 border-b border-zinc-200 bg-white/85 backdrop-blur">
       <nav className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 text-sm">
@@ -36,16 +38,16 @@ export function Nav({ auth }: { auth?: React.ReactNode }) {
           <span className="grid h-7 w-7 place-items-center rounded-md bg-brand text-[#fff]">$</span>
           BudgetGuard
         </Link>
-        <div className="hidden items-center gap-1 lg:flex">{LINKS.map(([h, l]) => link(h, l))}</div>
+        {!bare && <div className="hidden items-center gap-1 lg:flex">{LINKS.map(([h, l]) => link(h, l))}</div>}
         <div className="ml-auto flex items-center gap-2">
-          {auth}
+          {!bare && auth}
           <ThemeToggle />
-          <button className="rounded-md px-2 py-1 lg:hidden" aria-label="Menu" onClick={() => setOpen((v) => !v)}>
+          {!bare && <button className="rounded-md px-2 py-1 lg:hidden" aria-label="Menu" onClick={() => setOpen((v) => !v)}>
             ☰
-          </button>
+          </button>}
         </div>
       </nav>
-      {open && <div className="flex flex-col border-t border-zinc-200 px-4 py-2 lg:hidden">{LINKS.map(([h, l]) => link(h, l))}</div>}
+      {open && !bare && <div className="flex flex-col border-t border-zinc-200 px-4 py-2 lg:hidden">{LINKS.map(([h, l]) => link(h, l))}</div>}
     </header>
   );
 }

@@ -46,7 +46,7 @@ export default function About() {
                                                         └─> Supabase (accounts, approvals, uploads)
                                                         └─> Claude (questions, explanations)`}</pre>
         <p>
-          Source on <a className="text-brand hover:underline" href="https://github.com/Ibrahim278/Spendgaurd-Your-AI-Marketing-Agent">GitHub</a>. Try it on the{" "}
+          Source on <a className="text-brand hover:underline" href="https://github.com/Ibrahim278/BudgetGuard-Your-AI-Marketing-Agent">GitHub</a>. Try it on the{" "}
           <Link className="text-brand hover:underline" href="/dashboard">budget review</Link> or{" "}
           <Link className="text-brand hover:underline" href="/ask">ask your own question</Link>.
         </p>

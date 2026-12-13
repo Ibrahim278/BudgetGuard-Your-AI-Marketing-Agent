@@ -7,7 +7,7 @@ behind every amount, and checks each plan with an independent evaluator before a
 **Live app: [budgetguard-ai.vercel.app](https://budgetguard-ai.vercel.app)**. Browse the 30 demo clients without an account, or sign in
 with Google or GitHub to save your own.
 
-[![CI](https://github.com/Ibrahim278/Spendgaurd-Your-AI-Marketing-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Ibrahim278/Spendgaurd-Your-AI-Marketing-Agent/actions/workflows/ci.yml)
+[![CI](https://github.com/Ibrahim278/BudgetGuard-Your-AI-Marketing-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Ibrahim278/BudgetGuard-Your-AI-Marketing-Agent/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs)
@@ -288,8 +288,8 @@ More detail: [`code/README.md`](code/README.md).
 **Prerequisites:** Python 3.10+ (3.12 recommended) and Node.js 20+. Optional: an Anthropic API key for the Claude layer.
 
 ```bash
-git clone https://github.com/Ibrahim278/Spendgaurd-Your-AI-Marketing-Agent.git
-cd Spendgaurd-Your-AI-Marketing-Agent
+git clone https://github.com/Ibrahim278/BudgetGuard-Your-AI-Marketing-Agent.git
+cd BudgetGuard-Your-AI-Marketing-Agent
 
 # API (terminal 1)
 pip install -r requirements.txt uvicorn

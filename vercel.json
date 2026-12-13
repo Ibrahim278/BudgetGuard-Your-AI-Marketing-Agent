@@ -1,10 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
+  "crons": [{ "path": "/api/py/cron/daily", "schedule": "0 6 * * *" }],
   "functions": {
     "api/index.py": {
-      "includeFiles": "{dataset/**,code/agent/**,code/evaluation/**,code/traces/*.jsonl,output.csv}",
-      "maxDuration": 30
+      "includeFiles": "{dataset/**,spendguard/**,code/agent/**,code/evaluation/**,code/traces/*.jsonl,output.csv}",
+      "maxDuration": 60
     }
   }
 }

@@ -11,7 +11,7 @@ export default function Home() {
 
   return (
     <div className="space-y-12">
-      <section className="grid gap-8 pt-6 md:grid-cols-[1.3fr_1fr] md:items-center">
+      <section className="grid grid-cols-1 gap-8 pt-6 md:grid-cols-[1.3fr_1fr] md:items-center">
         <div>
           <p className="text-sm font-medium text-brand">AI budget planning for ad campaigns</p>
           <h1 className="mt-2 text-4xl font-semibold tracking-tight md:text-5xl">
@@ -23,11 +23,11 @@ export default function Home() {
             client&apos;s guardrail metric inside its limit. Every plan is scored by an independent evaluator.
           </p>
           <div className="mt-6 flex gap-3">
-            <Link href="#clients" className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90">
-              Explore clients
+            <Link href="/review" className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90">
+              Open the budget review
             </Link>
-            <Link href="/evaluation" className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium hover:bg-zinc-50">
-              See evaluation
+            <Link href="/workspace" className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium hover:bg-zinc-50">
+              Use your own data
             </Link>
           </div>
         </div>
@@ -58,10 +58,10 @@ export default function Home() {
       </section>
 
       <section id="clients" className="scroll-mt-20">
-        <h2 className="mb-4 text-xl font-semibold">Clients</h2>
+        <h2 className="mb-4 text-xl font-semibold">Demo clients</h2>
         {error && <ErrorBox error={error} />}
         {!clients && !error && <Loading what="Loading clients" />}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {clients?.map((c) => (
             <Link key={c.campaign_id} href={`/clients/${c.campaign_id}`} className="card group flex gap-4 transition hover:border-brand">
               <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-zinc-100">

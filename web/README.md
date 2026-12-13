@@ -15,6 +15,10 @@ browser ──> Next.js (web/)  ──/api/py/*──>  FastAPI (api/index.py)  
 | `/` | What SpendGuard does, headline results, all 30 clients |
 | `/clients/[id]` | Brief, budget, creatives (images, carousels, videos), every budget request |
 | `/cases/[id]` | Budget split chart, rationale, options considered, A/B tests and proposed tests, creative recommendations, evaluator checks, cited evidence and the tool trace. **What-if controls** re-plan live when you change the budget, guardrail limit or evidence cutoff |
+| `/review` | Every client on one page: funded, unallocated, closest to limit, pending |
+| `/workspace` | Your own clients, CSV upload, ad platform connections, team invites |
+| `/alerts`, `/history` | In-app alerts; approvals, rejections and comments |
+| `/signin` | Sign in, create a workspace or join one from an invite link |
 | `/evaluation` | Evaluator verdicts on the 500 submitted plans and agreement with the 37 sample answers |
 
 ## Run locally

@@ -1,8 +1,8 @@
 """SpendGuard web API.
 
-A thin FastAPI layer over the hackathon agent in code/agent. It imports the
-agent and evaluator read-only and never writes submission files, so the
-hackathon outputs stay reproducible.
+Planning endpoints for the demo dataset and for clients a workspace has added.
+The agent and evaluator in code/ are imported unchanged, so the hackathon
+outputs stay reproducible. Workspace endpoints live in spendguard/workspace.py.
 
 Run locally:  uvicorn api.index:app --reload --port 8000
 On Vercel this file is deployed as a Python serverless function.
@@ -10,7 +10,6 @@ On Vercel this file is deployed as a Python serverless function.
 from __future__ import annotations
 
 import csv
-import importlib.util
 import json
 import os
 import sys
@@ -21,73 +20,28 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parents[1]
-CODE = ROOT / "code"
-DATASET = ROOT / "dataset"
-sys.path.insert(0, str(CODE))
+sys.path.insert(0, str(ROOT))
 
+from spendguard.core import (CODE, DATASET, ad_view, apply_overrides, brief_summary, build_row, case_summary,  # noqa: E402
+                             demo_context, evaluator_module, media_list, plan_response)
+from spendguard.workspace import resolve_case, router as workspace_router, visible_client_ids  # noqa: E402
+from spendguard import ask as ask_mod, export as export_mod, insights  # noqa: E402
+from spendguard.db import DatabaseUnavailable  # noqa: E402
 from agent.enrich import enrich_row  # noqa: E402
 from agent.llm import LLM  # noqa: E402
-from agent.report import build_row, row_to_csv  # noqa: E402
-from agent.tools import DataStore, load_requests  # noqa: E402
 
 
-def _load_evaluator():
-    spec = importlib.util.spec_from_file_location("spendguard_eval", CODE / "evaluation" / "main.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)  # type: ignore[union-attr]
-    return mod
-
-
-app = FastAPI(title="SpendGuard API", version="0.1.0", docs_url="/api/py/docs", openapi_url="/api/py/openapi.json")
+app = FastAPI(title="SpendGuard API", version="0.2.0", docs_url="/api/py/docs", openapi_url="/api/py/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 router = APIRouter(prefix="/api/py")
 
 
-# -- shared state (loaded once per warm function) ----------------------------
-@lru_cache(maxsize=1)
-def store() -> DataStore:
-    return DataStore(DATASET)
-
-
-@lru_cache(maxsize=1)
-def evaluator():
-    mod = _load_evaluator()
-    return mod, mod.Raw(DATASET)
-
-
-@lru_cache(maxsize=1)
-def requests_by_id() -> dict[str, dict]:
-    out: dict[str, dict] = {}
-    for name, split in [("marketing_requests.csv", "test"), ("sample_marketing_requests.csv", "sample")]:
-        for r in load_requests(DATASET / name):
-            out.setdefault(r["case_id"], {**r, "split": split})
-    return out
-
-
-def _media_list(ad: dict) -> list[str]:
-    return [m.strip() for m in (ad.get("media_path") or "").splitlines() if m.strip()]
-
-
-def _ad_view(ad: dict) -> dict:
-    return {**ad, "media": _media_list(ad)}
-
-
-def _brief_summary(b: dict) -> dict:
-    return {k: v for k, v in b.items() if k != "text"}
-
-
-def _case_summary(r: dict) -> dict:
-    return {k: r[k] for k in ["case_id", "campaign_id", "question", "as_of", "budget_usd", "objective",
-                              "success_event", "secondary_metric", "secondary_operator", "secondary_limit_pct", "split"]}
-
-
-# -- endpoints --------------------------------------------------------------
 # -- optional Claude layer --------------------------------------------------
 # Off unless SPENDGUARD_WEB_LLM=on *and* an API key is set, so a public deploy
 # never spends API credit by accident. Answers are cached, and calls are rate limited.
@@ -118,118 +72,149 @@ def _take_llm_slot() -> bool:
 
 @router.get("/health")
 def health() -> dict:
-    s = store()
-    return {"ok": True, "clients": len(s.briefs), "cases": len(requests_by_id()), "ads": len(s.ads),
+    ctx = demo_context()
+    s = ctx.store
+    return {"ok": True, "clients": len(s.briefs), "cases": len(ctx.requests), "ads": len(s.ads),
             "llm": {"enabled": web_llm().enabled, "model": WEB_MODEL if web_llm().enabled else None}}
 
 
 @router.get("/clients")
 def clients() -> list[dict]:
-    s = store()
-    reqs = requests_by_id().values()
+    ctx = demo_context()
+    s, reqs = ctx.store, ctx.requests.values()
     out = []
     for cid, b in sorted(s.briefs.items(), key=lambda kv: kv[1]["brand"].lower()):
         ads = [a for a in s.ads.values() if a["campaign_id"] == cid]
-        out.append({**_brief_summary(b),
+        out.append({**brief_summary(b),
                     "ad_count": len(ads),
                     "case_count": sum(1 for r in reqs if r["campaign_id"] == cid),
-                    "thumbnail": next((m for a in sorted(ads, key=lambda a: a["ad_id"]) for m in _media_list(a)
+                    "thumbnail": next((m for a in sorted(ads, key=lambda a: a["ad_id"]) for m in media_list(a)
                                        if m.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))),
-                                      next((m for a in ads for m in _media_list(a)), None))})
+                                      next((m for a in ads for m in media_list(a)), None))})
     return out
 
 
 @router.get("/clients/{campaign_id}")
-def client(campaign_id: str) -> dict:
-    s = store()
-    b = s.briefs.get(campaign_id)
-    if not b:
-        raise HTTPException(404, "unknown campaign")
+def client(campaign_id: str, request: Request) -> dict:
+    ctx = resolve_case(campaign_id, request, by_client=True)
+    s = ctx.store
+    b = s.briefs[campaign_id]
     ads = sorted((a for a in s.ads.values() if a["campaign_id"] == campaign_id), key=lambda a: a["ad_id"])
-    cases = [_case_summary(r) for r in requests_by_id().values() if r["campaign_id"] == campaign_id]
-    return {**b, "ads": [_ad_view(a) for a in ads], "cases": sorted(cases, key=lambda c: int(c["case_id"].split("_")[1]))}
+    cases = [case_summary(r) for r in ctx.requests.values() if r["campaign_id"] == campaign_id]
+    return {**b, "ads": [ad_view(a) for a in ads], "cases": sorted(cases, key=lambda c: int(c["case_id"].split("_")[1]))}
 
 
 @router.get("/cases/{case_id}")
-def case(case_id: str) -> dict:
-    r = requests_by_id().get(case_id)
-    if not r:
-        raise HTTPException(404, "unknown case")
-    return r
+def case(case_id: str, request: Request) -> dict:
+    return resolve_case(case_id, request).requests[case_id]
 
 
-class PlanRequest(BaseModel):
+DATE = r"^\d{4}-\d{2}-\d{2}$"
+
+
+class Overrides(BaseModel):
+    budget_usd: float | None = Field(None, ge=0, le=10_000_000, allow_inf_nan=False)
+    secondary_limit_pct: float | None = Field(None, ge=0, le=100, allow_inf_nan=False)
+    as_of: str | None = Field(None, pattern=DATE)
+
+
+class PlanRequest(Overrides):
     case_id: str
-    budget_usd: float | None = Field(None, ge=0, le=10_000_000)
-    secondary_limit_pct: float | None = Field(None, ge=0, le=100)
-    as_of: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
-def _apply(body: PlanRequest) -> tuple[dict, dict]:
-    base = requests_by_id().get(body.case_id)
-    if not base:
-        raise HTTPException(404, "unknown case")
-    req = dict(base)
-    overrides = {}
-    if body.budget_usd is not None:
-        req["budget_usd"] = f"{body.budget_usd:g}"
-        overrides["budget_usd"] = body.budget_usd
-    if body.secondary_limit_pct is not None:
-        req["secondary_limit_pct"] = f"{body.secondary_limit_pct:g}"
-        overrides["secondary_limit_pct"] = body.secondary_limit_pct
-    if body.as_of is not None:
-        req["as_of"] = body.as_of
-        overrides["as_of"] = body.as_of
-    return req, overrides
+class NamedScenario(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    overrides: Overrides = Overrides()
 
 
-def _respond(req: dict, overrides: dict, res: dict) -> dict[str, Any]:
-    row = res["row"]
-    # score the live plan with the same evaluator used for the submission
-    mod, raw = evaluator()
-    ev = mod.evaluate_case(raw, req, row_to_csv(row), res["trace"], set(requests_by_id()))
-    s = store()
-    scope_ids = {sc["scope_id"] for sc in s.scopes_by_case.get(req["case_id"], [])}
-    ad_ids = {m["ad_variant_id"] for m in row["decision_metrics_json"]} | {a["ad_variant_id"] for a in row["allocations_json"]}
-    for m in row["decision_metrics_json"] + row["allocations_json"]:
-        scope_ids.add(m["scope"]["scope_id"])
-    brief = s.briefs.get(req["campaign_id"], {})
-    return {
-        "request": req,
-        "overrides": overrides,
-        "client": _brief_summary(brief) if brief else None,
-        "scopes": {i: s.scopes[i] for i in sorted(scope_ids) if i in s.scopes},
-        "ads": {i: _ad_view(s.ads[i]) for i in sorted(ad_ids) if i in s.ads},
-        "plan": row,
-        "trace": res["trace"],
-        "evaluation": {"verdict": ev["verdict"],
-                       "checks": [{"area": a, "name": n, "ok": ok, "detail": d} for a, n, ok, d in ev["checks"]]},
-    }
+class CompareRequest(BaseModel):
+    case_id: str
+    scenarios: list[NamedScenario] = Field(min_length=1, max_length=5)
+
+
+class AskRequest(BaseModel):
+    case_id: str
+    text: str = Field(min_length=3, max_length=500)
 
 
 @router.post("/plan")
-def plan(body: PlanRequest) -> dict[str, Any]:
+def plan(body: PlanRequest, request: Request) -> dict[str, Any]:
     """Run the deterministic planner for a case, with optional what-if overrides."""
-    req, overrides = _apply(body)
-    return _respond(req, overrides, build_row(store(), req))
+    ctx = resolve_case(body.case_id, request)
+    req, used = apply_overrides(ctx.requests[body.case_id], body.model_dump())
+    return plan_response(ctx, req, used)
+
+
+@router.post("/curve")
+def curve(body: PlanRequest, request: Request) -> dict[str, Any]:
+    """Expected result at a range of budgets, if each option repeats its past efficiency."""
+    ctx = resolve_case(body.case_id, request)
+    req, _ = apply_overrides(ctx.requests[body.case_id], body.model_dump())
+    return insights.budget_curve(ctx, req)
+
+
+@router.post("/compare")
+def compare(body: CompareRequest, request: Request) -> dict[str, Any]:
+    ctx = resolve_case(body.case_id, request)
+    return insights.compare(ctx, ctx.requests[body.case_id], [s.model_dump() for s in body.scenarios])
+
+
+@router.post("/ask")
+def ask(body: AskRequest, request: Request) -> dict[str, Any]:
+    """Turn a plain-English what-if into scenario values. The planner still does the maths."""
+    ctx = resolve_case(body.case_id, request)
+    llm = web_llm()
+    use = llm if llm.enabled and _take_llm_slot() else None
+    try:
+        return ask_mod.interpret(body.text, ctx.requests[body.case_id], use)
+    except ask_mod.NotUnderstood as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@lru_cache(maxsize=1)
+def _demo_portfolio() -> list[dict]:
+    return insights.portfolio_rows(demo_context())
+
+
+@router.get("/portfolio")
+def portfolio(request: Request) -> dict[str, Any]:
+    """One row per client, planned on its newest request."""
+    own = []
+    for cid in visible_client_ids(request):
+        own += insights.portfolio_rows(resolve_case(cid, request, by_client=True))
+    return {"rule": "Each client is shown on its newest budget request.", "own": own, "demo": _demo_portfolio()}
+
+
+@router.get("/export/{case_id}.{ext}")
+def export(case_id: str, ext: str, request: Request, budget_usd: float | None = Query(None, ge=0, le=10_000_000),
+           secondary_limit_pct: float | None = Query(None, ge=0, le=100), as_of: str | None = Query(None, pattern=DATE)):
+    if ext not in ("csv", "pdf"):
+        raise HTTPException(404, "Choose csv or pdf.")
+    ctx = resolve_case(case_id, request)
+    req, used = apply_overrides(ctx.requests[case_id], {"budget_usd": budget_usd, "secondary_limit_pct": secondary_limit_pct, "as_of": as_of})
+    data = plan_response(ctx, req, used)
+    content: str | bytes = export_mod.to_csv(data) if ext == "csv" else export_mod.to_pdf(data)
+    return Response(content, media_type="text/csv; charset=utf-8" if ext == "csv" else "application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{export_mod.filename(ctx, data, ext)}"', "Cache-Control": "no-store"})
 
 
 @router.post("/explain")
-def explain(body: PlanRequest) -> dict[str, Any]:
+def explain(body: PlanRequest, request: Request) -> dict[str, Any]:
     """Same plan, with Claude rewriting the text. Allocations never change (numbers lock in agent.llm)."""
+    ctx = resolve_case(body.case_id, request)
     llm = web_llm()
     if not llm.enabled:
         raise HTTPException(503, f"Claude layer is off ({llm.reason or 'SPENDGUARD_WEB_LLM is not on'})")
     if not _take_llm_slot():
         raise HTTPException(429, "Hourly Claude budget for this demo is used up; try again later")
-    req, overrides = _apply(body)
-    res = build_row(store(), req)
+    req, overrides = apply_overrides(ctx.requests[body.case_id], body.model_dump())
+    res = build_row(ctx.store, req)
     before = json.dumps(res["row"]["allocations_json"], sort_keys=True)
     usage0 = dict(llm.usage)
     res = enrich_row(llm, res)
     usage = {k: llm.usage.get(k, 0) - usage0.get(k, 0) for k in llm.usage}
     assert json.dumps(res["row"]["allocations_json"], sort_keys=True) == before
-    out = _respond(req, overrides, res)
+    out = plan_response(ctx, req, overrides, res)
     out["llm"] = {"model": llm.model, "usage": usage, "cost_usd": llm.cost_usd(usage)}
     return out
 
@@ -262,7 +247,7 @@ def media(path: str):
 
 @lru_cache(maxsize=1)
 def _evaluation_summary() -> dict:
-    mod, _ = evaluator()
+    mod = evaluator_module()
     results = mod.run_eval(DATASET / "marketing_requests.csv", ROOT / "output.csv",
                            CODE / "traces" / "marketing_requests_traces.jsonl")
     gold = mod.gold_agreement(CODE / "evaluation" / "sample_run_output.csv", DATASET / "sample_output.csv")
@@ -291,3 +276,9 @@ def evaluation_summary() -> dict:
 
 
 app.include_router(router)
+app.include_router(workspace_router)
+
+
+@app.exception_handler(DatabaseUnavailable)
+def database_unavailable(_request: Request, exc: DatabaseUnavailable):
+    return JSONResponse({"detail": str(exc)}, status_code=503)

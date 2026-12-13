@@ -90,6 +90,19 @@ drafts creative copy, but it can never change a number.
   clarity.
 
 ### Web app
+- **Budget review**: every client on one page, with funded and unallocated money, the
+  option closest to its limit and the results still pending. Each client is shown on its
+  newest request.
+- **Ask what if**: type "what if returns must stay under 6%?". Claude turns it into a
+  budget, limit or cutoff date (simple rules do it when Claude is off) and the planner
+  does the maths.
+- **Scenario comparison**: what-if plans side by side with the reason each amount moved.
+  Every scenario has a link, and signed-in users can save them.
+- **Confidence ranges**: 95% intervals on each limit metric and cost, as a warning. They
+  never change the split.
+- **Budget curve**: expected results at each budget and the point where extra money stops
+  helping, assuming past efficiency repeats.
+- **Exports**: a one-page PDF and a CSV of any plan or scenario.
 - **Client explorer**: all 30 clients with their brief, budget, goal, guardrail and
   creatives (images, carousels and videos).
 - **Plan view**: budget split chart, rationale, options considered with the reason each
@@ -101,6 +114,19 @@ drafts creative copy, but it can never change a number.
 - **Evaluation dashboard**: verdicts for all 500 scored plans and sample agreement.
 - **Opt-in "Rewrite with Claude"**: off by default, rate limited, and the numbers lock
   still applies.
+
+### Workspaces
+Sign in to use your own data. Each workspace sees only its own clients.
+- **Your clients**: fill in a brief, upload a CSV (there is a template) and get a plan
+  from the same agent, scored by the same evaluator. Upload only the new numbers when a
+  pending result arrives.
+- **Approvals and history**: owners approve or reject a plan, anyone on the team can
+  comment, and each entry records the split the server calculated.
+- **Ad platform connections**: read-only results from Meta and Google Ads, plus a
+  simulated feed for trying it out. Days that are still settling are skipped. Credentials
+  are encrypted and never sent back to the browser.
+- **Alerts**: in the app when results arrive or are overdue, a client is close to its
+  limit, or new evidence changes a plan you approved.
 
 | Home | Plan view |
 | --- | --- |
@@ -219,11 +245,12 @@ what-if scenario.
 │   │   └── usage_report.md   token and cost report
 │   ├── traces/               per-case tool-call traces
 │   └── main.py               batch runner -> output.csv
+├── spendguard/               web product: planning context, insights, accounts, imports, connectors, alerts, exports
 ├── dataset/                  briefs, SQLite tables, media, requests (input data)
 ├── docs/images/              screenshots
-├── tests/                    API tests
+├── tests/                    API and workspace tests
 ├── web/                      Next.js frontend
-│   ├── app/                  pages: /, /clients/[id], /cases/[id], /evaluation
+│   ├── app/                  pages: /, /review, /clients/[id], /cases/[id], /evaluation, /workspace, /alerts, /history, /signin
 │   ├── components/           chart, what-if panel, plan details, media
 │   └── lib/api.ts            typed API client
 ├── output.csv                plans for the 500 scored requests
@@ -279,6 +306,13 @@ npm run dev                                    # http://localhost:3000
 | GET | `/api/py/submission/{case_id}` | The row as written in `output.csv` |
 | GET | `/api/py/evaluation` | Evaluator summary over `output.csv` and sample agreement |
 | GET | `/api/py/media/{path}` | Creative files from `dataset/media` |
+| GET | `/api/py/portfolio` | Budget review: one row per client |
+| POST | `/api/py/curve`, `/compare`, `/ask` | Budget curve, scenario comparison, plain-English what-if |
+| GET | `/api/py/export/{case_id}.pdf` or `.csv` | Export a plan, with the same overrides as query parameters |
+| POST | `/api/py/auth/signup`, `/auth/signin`, `/auth/signout` | Accounts, using a session cookie |
+| various | `/api/py/workspace/clients`, `/scenarios`, `/activity`, `/connections`, `/alerts`, `/team` | Workspace data, signed in only |
+
+The interactive docs at `/api/py/docs` list every endpoint and field.
 
 ## Deployment
 
@@ -292,7 +326,20 @@ SpendGuard deploys to [Vercel](https://vercel.com) as two projects from this one
    set `SPENDGUARD_API_URL=https://<api>.vercel.app`. The rewrite is fixed at build time,
    so redeploy the web project if the API URL changes.
 
-### Optional Claude explanations
+### Workspace settings
+
+The demo works without these. Accounts need them on the API project:
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | a Postgres connection string. Without it, accounts are switched off on Vercel; locally a SQLite file in `.data/` is used |
+| `SPENDGUARD_SECRET_KEY` | a long random string that encrypts ad platform credentials. Changing it means reconnecting accounts |
+| `CRON_SECRET` | a long random string. Vercel sends it to the daily job that syncs connections and checks alerts |
+| `META_API_VERSION`, `GOOGLE_ADS_API_VERSION` | optional, default `v26.0` and `v26` |
+
+Not built yet: password reset, email verification, email or Slack alerts, and billing.
+
+### Optional Claude explanations and questions
 
 Off by default, so a public demo never spends API credit. Set these on the API project:
 

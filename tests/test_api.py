@@ -87,3 +87,8 @@ def test_ask_ignores_per_dollar_units():
     from api.index import store
     p = parse_rules("How many outcomes per $100 would Samsung get from a $250 budget?", store().briefs)
     assert p["budget_usd"] == 250
+
+
+def test_dataset_views_are_cacheable():
+    assert "s-maxage" in client.get("/api/py/clients").headers.get("cache-control", "")
+    assert "cache-control" not in client.post("/api/py/plan", json={"case_id": "case_37"}).headers

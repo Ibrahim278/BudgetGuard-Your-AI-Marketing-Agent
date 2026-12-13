@@ -54,6 +54,18 @@ app = FastAPI(title="SpendGuard API", version="0.1.0", docs_url="/api/py/docs", 
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 router = APIRouter(prefix="/api/py")
 
+# Read-only views of the bundled dataset change only on deploy: let the CDN cache them.
+CACHEABLE = ("/api/py/clients", "/api/py/cases", "/api/py/portfolio", "/api/py/ab-tests", "/api/py/evaluation",
+             "/api/py/submission/", "/api/py/media/", "/api/py/uploads/template")
+
+
+@app.middleware("http")
+async def cache_headers(request, call_next):
+    response = await call_next(request)
+    if request.method == "GET" and response.status_code == 200 and request.url.path.startswith(CACHEABLE):
+        response.headers.setdefault("Cache-Control", "public, max-age=300, s-maxage=86400, stale-while-revalidate=604800")
+    return response
+
 
 # -- shared state (loaded once per warm function) ----------------------------
 @lru_cache(maxsize=1)

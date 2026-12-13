@@ -5,7 +5,9 @@ BudgetGuard is now a full web product that decides where a marketing team's next
 behind every amount, and checks each plan with an independent evaluator before anyone acts on it.
 
 **Live app: [www.budgetguard-ai.com](https://www.budgetguard-ai.com)**. Browse the 30 demo clients without an account, or sign in
-with Google or GitHub to save your own.
+with Google, GitHub or an email link to save your own.
+
+**Status:** a finished, working portfolio project. What would come next is in [FUTURE_UPDATES.md](FUTURE_UPDATES.md).
 
 [![CI](https://github.com/Ibrahim278/BudgetGuard-Your-AI-Marketing-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Ibrahim278/BudgetGuard-Your-AI-Marketing-Agent/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
@@ -32,7 +34,7 @@ with Google or GitHub to save your own.
 - [Deployment](#deployment)
 - [API reference](#api-reference)
 - [Testing and CI](#testing-and-ci)
-- [Limits and roadmap](#limits-and-roadmap)
+- [Limits and future updates](#limits-and-future-updates)
 - [Hackathon origin](#hackathon-origin)
 
 ## From prototype to product
@@ -42,8 +44,9 @@ with Google or GitHub to save your own.
 | **Hackathon prototype** | A deterministic Python agent that plans 500 budget requests from SQLite evidence, an evaluator that re-checks every plan from the raw data, and an optional Claude layer that rewrites explanations under a numbers lock. |
 | **Web app** | A Next.js frontend over a FastAPI backend: dashboard, plan view, live what-if planning, budget curves, scenario comparison, plain-English questions, exports. |
 | **Product backend** | Supabase sign-in and Postgres, team workspaces with invites, approvals and comments, your own client data by CSV or from Meta and Google Ads, alerts to Slack on a daily cron. |
-| **Live product** | Renamed BudgetGuard and deployed on Vercel and Supabase, with Google and GitHub sign-in, a privacy policy and terms. |
+| **Live product** | Renamed BudgetGuard and deployed on Vercel and Supabase at its own domain, with Google, GitHub and email sign-in, a privacy policy and terms. |
 | **Evidence and trust** | Limits on spending against thin evidence, cautious ranking, an evaluator risk check of its own, a guardrail freshness check, and a replay harness that scores past plans against what settled later. |
+| **Client workflow** | Uploads that match Meta and Google Ads exports by column, private links where a client approves a plan, and a comparison of each approved plan with what really happened. |
 
 The original submission files and the 37/37 sample match are kept reproducible, and CI fails if that match is ever lost.
 
@@ -108,9 +111,9 @@ can rewrite explanations, read plain-English questions and draft creative copy, 
 ### Your own data
 - **Plan your own client**: load an export from Meta Ads or Google Ads (CSV) and BudgetGuard matches the columns, shows you the
   match to confirm, and says what it skipped or changed. Add returns from a store report with one row per ad. The same planner
-  and evaluator then run on it.
-- **Client links**: share a plan by private link, frozen exactly as it was. The client needs no account and can approve it or ask
-  for changes, once. Links expire, can be switched off, and only a hash of each is stored.
+  and evaluator then run on it, and plans show each ad's own name and placement.
+- **Client links**: share a plan by private link, frozen exactly as it was and explained in a few plain sentences. The client needs
+  no account and can approve it or ask for changes, once. Links expire, can be switched off, and only a hash of each is stored.
 - **Plan vs. actual**: after an approved plan has run, enter the real numbers. Each ad is compared with what its evidence predicted
   for the money actually spent, and is only called better or worse when chance is an unlikely explanation. The *Track record* tab
   adds up every plan.
@@ -264,7 +267,7 @@ More detail: [`code/README.md`](code/README.md).
 │   ├── ask.py                    plain-English questions (Claude or rules)
 │   ├── uploads.py                CSV uploads -> agent dataset
 │   ├── columns.py                matches Meta, Google and store exports to the upload format
-│   ├── track.py                  plan vs. actual: expected results, chance test, guardrail
+│   ├── track.py                  plan vs. actual, chance test, plain summary for clients
 │   ├── accounts.py               reviews, comments, uploads, alerts, connections, review queue
 │   ├── workspaces.py             team workspaces, members, invite links
 │   ├── auth.py / db.py           Supabase token check; SQLAlchemy storage (SQLite or Postgres)
@@ -286,6 +289,7 @@ More detail: [`code/README.md`](code/README.md).
 ├── tests/                        API and product tests
 ├── dataset/                      hackathon input data (synthetic)
 ├── docs/images/                  screenshots
+├── FUTURE_UPDATES.md             what would come next, in order
 ├── output.csv                    hackathon submission: plans for the 500 scored requests
 ├── requirements.txt              API dependencies
 └── vercel.json                   API deployment config and daily cron
@@ -411,7 +415,9 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the
 37 sample requests without model calls and fails if any exact match is lost, lints and builds the frontend, and runs the
 Playwright tests.
 
-## Limits and roadmap
+## Limits and future updates
+
+Planned work, in order, is in [FUTURE_UPDATES.md](FUTURE_UPDATES.md). These are the limits of today's version:
 
 - **No held-out accuracy yet.** The replay harness is in place; it needs real client history, saved as it stood each
   week, to give strong numbers.
@@ -420,7 +426,8 @@ Playwright tests.
 - **Ranking check and the submission report.** The check runs in the web app and with `--risk`. The stored
   `evaluation.md` predates it and is left as submitted.
 - **Postgres isn't covered by automated tests.** Tests run on SQLite; the live site is what exercises Supabase Postgres.
-- **Email links need your own SMTP server** to reach people outside your Supabase organization.
+- **Email links need your own SMTP server** when you host it yourself, to reach people outside your Supabase organization. The live
+  app has one.
 - **Exports are matched by column name.** Tested on sample files in the Meta and Google layouts, not yet on a wide range of real
   ones. Excel files must be saved as CSV, and raw order lists with no ad name can't be matched to ads.
 - **A client link proves the link, not the person.** Whoever opens it types their own name.

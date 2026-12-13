@@ -1,4 +1,7 @@
-# Web API (Vercel Python function in api/). The hackathon agent itself needs only the standard library.
+# Web API (Vercel Python function in api/). The planner itself needs only the standard library.
 fastapi>=0.115
 pillow>=10
-anthropic>=2.20  # optional Claude layer, used only when SPENDGUARD_WEB_LLM=on
+sqlalchemy>=2.0          # reviews, comments, uploads, alerts, connections (SQLite locally, Supabase Postgres in production)
+psycopg[binary]>=3.2     # Postgres driver for Supabase
+cryptography>=42         # encrypts ad-platform credentials at rest
+anthropic>=2.20          # optional Claude layer, used only when SPENDGUARD_WEB_LLM=on

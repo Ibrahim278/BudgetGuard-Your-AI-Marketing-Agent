@@ -39,6 +39,8 @@ from agent.tools import DataStore, Tools, Trace, load_requests  # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 from server import ask as asker, insights  # noqa: E402
+from server import uploads as uploader  # noqa: E402
+from server.accounts import make_router  # noqa: E402
 
 
 def _load_evaluator():
@@ -456,4 +458,31 @@ def ab_tests() -> list[dict]:
     return list(_ab_index().values())
 
 
+def _plan_dict(body: dict, _unused: dict | None = None) -> dict:
+    return plan(PlanRequest(**body))
+
+
+def _plan_upload(brief: dict, rows: list[dict], overrides: dict) -> dict:
+    """Run the unchanged planner on uploaded data materialized as a dataset."""
+    up_dir = uploader.dataset_for(brief, rows)
+    up_store = DataStore(up_dir)
+    req = uploader.request_for(brief, overrides.get("budget_usd"), overrides.get("secondary_limit_pct"), overrides.get("as_of"))
+    res = build_row(up_store, req)
+    row = res["row"]
+    scope_ids = {m["scope"]["scope_id"] for m in row["decision_metrics_json"]} | {a["scope"]["scope_id"] for a in row["allocations_json"]}
+    return {"request": req, "overrides": overrides, "client": {"brand": brief["brand"], "campaign_id": req["campaign_id"]},
+            "scopes": {i: up_store.scopes[i] for i in scope_ids if i in up_store.scopes},
+            "ads": {a["ad_variant_id"]: _ad_view(up_store.ads[a["ad_variant_id"]]) for a in row["decision_metrics_json"] if a["ad_variant_id"] in up_store.ads},
+            "plan": row, "trace": res["trace"], "confidence": insights.annotate_confidence(row),
+            "expected": insights.expected_results(row),
+            "evaluation": _evaluate_on(up_dir, req, row, res["trace"])}
+
+
+def _evaluate_on(data_dir: Path, req: dict, row: dict, trace: dict) -> dict:
+    mod, _ = evaluator()
+    ev = mod.evaluate_case(mod.Raw(data_dir), req, row_to_csv(row), trace, {req["case_id"]})
+    return {"verdict": ev["verdict"], "checks": [{"area": a, "name": n, "ok": ok, "detail": d} for a, n, ok, d in ev["checks"]]}
+
+
 app.include_router(router)
+app.include_router(make_router(_plan_dict, _portfolio, _plan_upload))

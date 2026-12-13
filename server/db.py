@@ -1,0 +1,155 @@
+"""Storage for accounts features: reviews, comments, uploads, alert rules, ad-platform connections.
+
+DATABASE_URL points at Supabase Postgres in production (use the pooler URL, port 6543).
+Without it the app uses a local SQLite file, so development and tests need no setup.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import uuid
+from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import (JSON, Column, DateTime, Float, MetaData, String, Table, Text, create_engine, insert,
+                        select, update)
+from sqlalchemy.engine import Engine
+from sqlalchemy.pool import NullPool
+
+meta = MetaData()
+
+
+def _id() -> str:
+    return uuid.uuid4().hex
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _cols(*extra):
+    return (Column("id", String(32), primary_key=True, default=_id),
+            Column("user_id", String(64), nullable=False, index=True),
+            Column("user_email", String(320)),
+            Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+            *extra)
+
+
+reviews = Table("sg_reviews", meta, *_cols(
+    Column("case_id", String(64), nullable=False, index=True),
+    Column("status", String(24), nullable=False),          # approved | rejected | changes_requested
+    Column("comment", Text),
+    Column("scenario", JSON),                               # budget, limit, as_of, question
+    Column("snapshot", JSON),                               # allocations, unallocated, verdict at review time
+))
+
+comments = Table("sg_comments", meta, *_cols(
+    Column("case_id", String(64), nullable=False, index=True),
+    Column("body", Text, nullable=False),
+))
+
+uploads = Table("sg_uploads", meta, *_cols(
+    Column("name", String(200), nullable=False),
+    Column("brief", JSON, nullable=False),
+    Column("rows", JSON, nullable=False),
+    Column("source", String(40), nullable=False, default="csv"),   # csv | meta | google_ads
+))
+
+alert_rules = Table("sg_alert_rules", meta, *_cols(
+    Column("campaign_id", String(64), nullable=False),
+    Column("kind", String(40), nullable=False),            # cushion_below | held_back_above | pending_results
+    Column("threshold", Float),
+    Column("webhook_url", Text),
+    Column("last_fired_at", DateTime(timezone=True)),
+    Column("last_state", JSON),
+))
+
+connections = Table("sg_connections", meta, *_cols(
+    Column("platform", String(24), nullable=False),        # meta | google_ads
+    Column("account_id", String(64), nullable=False),
+    Column("secret", Text, nullable=False),                # encrypted credentials
+    Column("settings", JSON),
+    Column("last_sync_at", DateTime(timezone=True)),
+))
+
+TABLES = {"reviews": reviews, "comments": comments, "uploads": uploads, "alert_rules": alert_rules, "connections": connections}
+
+
+def database_url() -> str:
+    url = os.environ.get("DATABASE_URL") or os.environ.get("SUPABASE_DB_URL")
+    if url:
+        return url.replace("postgres://", "postgresql+psycopg://", 1).replace("postgresql://", "postgresql+psycopg://", 1)
+    path = os.environ.get("SPENDGUARD_SQLITE", str(Path(tempfile.gettempdir()) / "spendguard.sqlite"))
+    return f"sqlite:///{path}"
+
+
+@lru_cache(maxsize=1)
+def engine() -> Engine:
+    url = database_url()
+    # Serverless functions: no long-lived pool; Supabase's pooler handles connection reuse.
+    kw: dict[str, Any] = {"poolclass": NullPool} if url.startswith("postgresql") else {}
+    if url.startswith("postgresql"):
+        kw["connect_args"] = {"prepare_threshold": None}   # required behind PgBouncer transaction pooling
+    eng = create_engine(url, **kw)
+    meta.create_all(eng)
+    return eng
+
+
+def _row(r) -> dict:
+    d = dict(r._mapping)
+    for k, v in d.items():
+        if isinstance(v, datetime):
+            d[k] = v.isoformat()
+    d.pop("secret", None)
+    return d
+
+
+def add(table: str, user: dict, **values) -> dict:
+    t = TABLES[table]
+    values = {"id": _id(), "user_id": user["id"], "user_email": user.get("email"), "created_at": now(), **values}
+    with engine().begin() as c:
+        c.execute(insert(t).values(**values))
+        return _row(c.execute(select(t).where(t.c.id == values["id"])).one())
+
+
+def list_rows(table: str, *, user_id: str | None = None, limit: int = 200, **where) -> list[dict]:
+    t = TABLES[table]
+    q = select(t)
+    if user_id:
+        q = q.where(t.c.user_id == user_id)
+    for k, v in where.items():
+        q = q.where(t.c[k] == v)
+    with engine().connect() as c:
+        return [_row(r) for r in c.execute(q.order_by(t.c.created_at.desc()).limit(limit))]
+
+
+def get(table: str, row_id: str, user_id: str | None = None, with_secret: bool = False) -> dict | None:
+    t = TABLES[table]
+    q = select(t).where(t.c.id == row_id)
+    if user_id:
+        q = q.where(t.c.user_id == user_id)
+    with engine().connect() as c:
+        r = c.execute(q).one_or_none()
+    if not r:
+        return None
+    d = dict(r._mapping) if with_secret else _row(r)
+    return d
+
+
+def patch(table: str, row_id: str, **values) -> None:
+    t = TABLES[table]
+    with engine().begin() as c:
+        c.execute(update(t).where(t.c.id == row_id).values(**values))
+
+
+def delete(table: str, row_id: str, user_id: str) -> bool:
+    t = TABLES[table]
+    with engine().begin() as c:
+        return c.execute(t.delete().where(t.c.id == row_id, t.c.user_id == user_id)).rowcount > 0
+
+
+def dumps(x: Any) -> str:
+    return json.dumps(x, default=str)

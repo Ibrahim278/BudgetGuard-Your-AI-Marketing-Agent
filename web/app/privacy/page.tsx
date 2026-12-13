@@ -1,64 +1,83 @@
-import type { Metadata } from "next";
+export const metadata = { title: "Privacy policy · BudgetGuard" };
 
-export const metadata: Metadata = {
-  title: "Privacy policy · BudgetGuard",
-  description: "What BudgetGuard collects, why, who processes it and how to have it deleted.",
-};
-
-const CONTACT = { label: "Ibrahim278 on GitHub", href: "https://github.com/Ibrahim278" };
-
-const SECTIONS: [string, string[]][] = [
-  ["What we collect", [
-    "When you sign in: your email address and the basic public profile (such as your name and picture) that Google or GitHub shares. If you use an email link, only your email address. We never see your Google or GitHub password.",
-    "What you add: client briefs, uploaded ad results, approvals, comments, alert settings (including any webhook address) and workspace invites.",
-    "If you connect an ad account: its account ID, the access credentials you provide, which are stored encrypted, and the ad results you sync.",
-    "Our hosting providers may keep standard technical logs, such as IP addresses and request times.",
-  ]],
-  ["How we use Google user data", [
-    "We use your Google email address and basic profile only to sign you in, show which account you are using, and label your activity and team membership. We don't ask for access to your Gmail, Drive, contacts or calendar.",
-    "We don't sell Google user data, use it for advertising, or use it to train AI models.",
-  ]],
-  ["How we use everything else", [
-    "To build and check budget plans, keep your history, share work with the teammates you invite, and send the alerts you set up. We don't sell your data or show ads.",
-  ]],
-  ["Who can see it", [
-    "Work you save belongs to a workspace. Only that workspace's members can see it in the app, along with the email address of whoever added it.",
-    "Supabase provides sign-in and the database, and Vercel hosts the website and API. They process data for us.",
-    "When AI features are switched on, the question you type, or the plan details you ask to have explained, are sent to Anthropic's Claude to produce the answer. Your sign-in details are not included.",
-    "If you add an alert webhook or connect Meta or Google Ads, data is exchanged with those services as you set up.",
-    "We may also disclose data where the law requires it.",
-  ]],
-  ["Browser storage", [
-    "We store your sign-in session, chosen workspace and light or dark theme in your browser so the app works. We don't use advertising or analytics trackers.",
-  ]],
-  ["Keeping and deleting data", [
-    "We keep your data while your account is active. You can delete saved datasets, alerts and ad connections yourself on your account page. To delete your account and everything else, contact us.",
-    "You can also remove BudgetGuard's access at any time in your Google or GitHub account settings.",
-  ]],
-  ["Changes", ["If this policy changes, we will update this page and the date above."]],
-];
+const UPDATED = "December 13, 2026";
 
 export default function Privacy() {
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <article className="mx-auto max-w-3xl space-y-6 text-sm text-zinc-700">
       <div>
-        <h1 className="text-3xl font-semibold tracking-tight">Privacy policy</h1>
-        <p className="mt-2 text-sm text-zinc-500">Last updated December 13, 2026</p>
-        <p className="mt-3 text-zinc-600">BudgetGuard helps marketing teams decide how to split ad budgets. This page explains what data it handles and why.</p>
+        <h1 className="text-3xl font-semibold tracking-tight text-zinc-900">Privacy policy</h1>
+        <p className="mt-2 text-zinc-500">Last updated {UPDATED}</p>
       </div>
-      {SECTIONS.map(([title, items]) => (
-        <section key={title} className="space-y-2 text-sm text-zinc-700">
-          <h2 className="text-base font-semibold text-zinc-900">{title}</h2>
-          <ul className="list-disc space-y-1.5 pl-5">{items.map((t) => <li key={t}>{t}</li>)}</ul>
-        </section>
-      ))}
-      <section className="space-y-2 text-sm text-zinc-700">
-        <h2 className="text-base font-semibold text-zinc-900">Contact</h2>
+      <p>
+        BudgetGuard is an evidence-first budget planner for ad campaigns. This page explains what we collect,
+        why, and what you can do about it.
+      </p>
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-zinc-900">What we collect</h2>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            <strong>Account details.</strong> When you sign in with Google, GitHub or an email link, we receive your email address,
+            name and profile picture from that provider. We do not receive your password, and we do not ask for access to your
+            Gmail, Drive, repositories or any other data.
+          </li>
+          <li>
+            <strong>Data you add.</strong> Campaign files you upload, plans you save, approvals, comments and workspace invites.
+          </li>
+          <li>
+            <strong>Questions you type.</strong> If you use the plain-English question box or ask for a rewritten explanation, the text
+            and the related campaign evidence are sent to Anthropic&apos;s Claude API to produce the answer.
+          </li>
+          <li>
+            <strong>Technical logs.</strong> Our hosting provider keeps standard request logs (such as IP address and time) for
+            security and debugging.
+          </li>
+        </ul>
+      </section>
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-zinc-900">How we use it</h2>
         <p>
-          Questions or deletion requests: <a className="text-brand hover:underline" href={CONTACT.href}>{CONTACT.label}</a>, or the
-          support email shown when you sign in with Google.
+          Only to run BudgetGuard: signing you in, storing and planning your campaigns, sharing them with the people you invite and
+          sending alerts you turn on. We do not sell your data, use it for advertising, or share it with anyone except the service
+          providers below.
         </p>
       </section>
-    </div>
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-zinc-900">Service providers</h2>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>Supabase: sign-in and database (United States).</li>
+          <li>Vercel: website and API hosting.</li>
+          <li>Anthropic: language features, only when you use them.</li>
+          <li>Google and GitHub: only to confirm who you are when you sign in with them.</li>
+        </ul>
+      </section>
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-zinc-900">Google user data</h2>
+        <p>
+          BudgetGuard requests only the basic sign-in scopes (email, profile and OpenID). That information is used solely to create
+          and identify your account. Our use of information received from Google APIs adheres to the{" "}
+          <a className="text-brand hover:underline" href="https://developers.google.com/terms/api-services-user-data-policy">
+            Google API Services User Data Policy
+          </a>
+          , including the Limited Use requirements.
+        </p>
+      </section>
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-zinc-900">Keeping and deleting data</h2>
+        <p>
+          We keep your account and data while your account is open. You can delete uploads from the app at any time. To delete your
+          account and everything in it, or to get a copy of your data, email{" "}
+          <a className="text-brand hover:underline" href="mailto:ibrahimirfan278@gmail.com">ibrahimirfan278@gmail.com</a> and we
+          will act within 30 days.
+        </p>
+      </section>
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-zinc-900">Changes and contact</h2>
+        <p>
+          If this policy changes, we will update the date above. Questions go to{" "}
+          <a className="text-brand hover:underline" href="mailto:ibrahimirfan278@gmail.com">ibrahimirfan278@gmail.com</a>.
+        </p>
+      </section>
+    </article>
   );
 }

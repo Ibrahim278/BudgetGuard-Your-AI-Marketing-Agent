@@ -1,3 +1,7 @@
+# Applies to every Vercel project from this repo (Vercel reads it at the repository root),
+# so the web/ app must not be ignored here or the website project builds an empty folder.
+web/node_modules/
+web/.next/
 tests/
 code/traces/llm_cache/
 *.zip

@@ -15,8 +15,9 @@ export type Brief = {
 };
 
 export const EMPTY_BRIEF: Brief = {
-  brand: "Acme Shoes",
-  goal: "Sell more trainers online",
+  // left empty on purpose: example details here ended up on a page a client could see
+  brand: "",
+  goal: "",
   budget_usd: 300,
   objective: "cost_per_outcome",
   success_event: "fulfilled order",
@@ -32,8 +33,8 @@ export function BriefForm({ value, onChange, hideDate }: { value: Brief; onChang
   const set = (p: Partial<Brief>) => onChange({ ...value, ...p });
   return (
     <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-      <label>Client<input className={inp} value={value.brand} onChange={(e) => set({ brand: e.target.value })} /></label>
-      <label className="sm:col-span-2 lg:col-span-1">Goal<input className={inp} value={value.goal} onChange={(e) => set({ goal: e.target.value })} /></label>
+      <label>Client<input className={inp} placeholder="e.g. Acme Shoes" value={value.brand} onChange={(e) => set({ brand: e.target.value })} /></label>
+      <label className="sm:col-span-2 lg:col-span-1">Goal<input className={inp} placeholder="e.g. Sell more trainers online" value={value.goal} onChange={(e) => set({ goal: e.target.value })} /></label>
       <label>Budget ($)<input type="number" min={1} className={inp} value={value.budget_usd} onChange={(e) => set({ budget_usd: Number(e.target.value) })} /></label>
       <label>
         Optimize for

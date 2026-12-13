@@ -18,6 +18,7 @@ export type Client = {
 export type Ad = {
   ad_id: string;
   campaign_id: string;
+  ad_name?: string;
   ad_copy: string;
   cta: string;
   media_path: string | null;
@@ -126,7 +127,7 @@ export type PlanResponse = {
   evidence?: Record<string, Evidence>;
   settling?: {
     days: number;
-    waiting: { ad_id: string; market: string; platform: string; mode: "pending" | "skipped"; delivered_to: string | null; counted_on: string | null; ready_on: string | null }[];
+    waiting: { ad_id: string; ad_name?: string; market: string; platform: string; mode: "pending" | "skipped"; delivered_to: string | null; counted_on: string | null; ready_on: string | null }[];
   };
 };
 
@@ -201,6 +202,10 @@ export function money(x: number | null | undefined, digits = 0) {
   });
 }
 
+/** An uploaded ad's own name; demo ads are known by their id. */
+export const adName = (ads: Record<string, Ad> | undefined, id: string) => ads?.[id]?.ad_name || id;
+/** Where an uploaded ad ran, such as Feed or Stories, when the file says more than the platform. */
+export const placement = (s: Scope | undefined) => (s && !s.os && s.channel && s.channel.toLowerCase() !== s.platform.toLowerCase() ? words(s.channel) : "");
 /** "fulfilled_order" -> "fulfilled orders"; names that already end in s stay as they are. */
 export const plural = (s: string | null | undefined) => words(s).replace(/([^s])$/, "$1s");
 export const words = (s: string | null | undefined) => (s ?? "").replace(/_/g, " ");

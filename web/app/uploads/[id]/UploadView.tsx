@@ -56,7 +56,7 @@ export default function UploadView() {
         <EvidenceGuard on={guard} onChange={setGuard} />
       </Section>
       <Section title="Recommended budget split" aside={<span className="text-sm text-zinc-500">about {data.expected.expected_outcomes} expected outcomes</span>}>
-        <AllocationChart allocations={data.plan.allocations_json} unallocated={data.plan.unallocated_budget_usd} budget={Number(data.request.budget_usd)} scopes={data.scopes} />
+        <AllocationChart allocations={data.plan.allocations_json} unallocated={data.plan.unallocated_budget_usd} budget={Number(data.request.budget_usd)} scopes={data.scopes} ads={data.ads} />
         <FundedEvidence data={data} />
         <SettlingNotice data={data} />
       </Section>

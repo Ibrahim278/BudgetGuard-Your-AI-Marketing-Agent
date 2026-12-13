@@ -5,7 +5,7 @@ import { jsonOrThrow, useAuth, useAuthed } from "@/lib/auth";
 import { LoadError, Section } from "@/components/ui";
 
 export type Verdict = "better" | "in_line" | "worse" | "unknown";
-type Base = { ad_id: string; market: string; platform: string; allocation_usd: number; guardrail_pct: number | null };
+type Base = { ad_id: string; ad_name?: string; placement?: string; market: string; platform: string; allocation_usd: number; guardrail_pct: number | null };
 type Line = Base & {
   line: number;
   ran: boolean;
@@ -55,7 +55,7 @@ function ReportView({ p }: { p: Plan }) {
           <tbody className="divide-y divide-zinc-100 tabular-nums [&_td]:whitespace-nowrap [&_td]:px-2">
             {r.lines.map((l) => (
               <tr key={l.line}>
-                <td className="py-1.5"><span className="font-mono">{l.ad_id}</span> · {l.market}</td>
+                <td className="py-1.5">{l.ad_name ?? l.ad_id} · {l.market}{l.placement && ` · ${l.placement}`}</td>
                 <td className="text-right">{money(l.allocation_usd, 2)}</td>
                 {!l.ran ? <td colSpan={s.secondary_metric ? 6 : 5} className="text-zinc-500">did not run</td> : (
                   <>
@@ -133,9 +133,9 @@ function EntryForm({ p, url, onSaved, onCancel }: { p: Plan; url: string; onSave
           <tbody>
             {s.lines.map((l, i) => (
               <tr key={i}>
-                <td className="whitespace-nowrap py-1 pr-3"><span className="font-mono">{l.ad_id}</span> · {l.market}</td>
+                <td className="whitespace-nowrap py-1 pr-3">{l.ad_name ?? l.ad_id} · {l.market}{l.placement && ` · ${l.placement}`}</td>
                 {heads.map((h, j) => (
-                  <td key={h} className="px-1"><input type="number" min={0} step={j === 0 ? 0.01 : 1} aria-label={`${h}, ${l.ad_id} in ${l.market}`} className={`${inp} w-28`} value={rows[i][j]} onChange={(e) => setRows(rows.map((r, a) => (a === i ? r.map((v, b) => (b === j ? e.target.value : v)) : r)))} /></td>
+                  <td key={h} className="px-1"><input type="number" min={0} step={j === 0 ? 0.01 : 1} aria-label={`${h}, ${l.ad_name ?? l.ad_id} in ${l.market}`} className={`${inp} w-28`} value={rows[i][j]} onChange={(e) => setRows(rows.map((r, a) => (a === i ? r.map((v, b) => (b === j ? e.target.value : v)) : r)))} /></td>
                 ))}
               </tr>
             ))}

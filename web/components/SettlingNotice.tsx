@@ -14,7 +14,7 @@ export function SettlingNotice({ data }: { data: PlanResponse }) {
       <ul className="mt-1 list-disc pl-5">
         {shown.map((w, i) => (
           <li key={i}>
-            <span className="font-mono">{w.ad_id}</span> in {w.market}:{" "}
+            <b className="font-medium">{w.ad_name ?? w.ad_id}</b> in {w.market}:{" "}
             {!w.delivered_to ? "no delivery date, so its age is unknown. Add delivery_date to the CSV."
               : <>delivered to {d(w.delivered_to)}, counted {w.counted_on ? d(w.counted_on) : "on an unknown date"}. Upload counts from {d(w.ready_on!)} or later.</>}{" "}
             {w.mode === "skipped" ? "Planned on its older, settled results only." : "Nothing is spent on it there yet."}

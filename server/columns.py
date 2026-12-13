@@ -27,6 +27,7 @@ ALIASES: dict[str, list[str]] = {
     "platform": ["platform", "publisher platform", "network", "utm source", "order utm source"],
     "spend_usd": ["spend_usd", "amount spent", "cost", "spend", "ad spend", "total spent"],
     "outcomes": ["outcomes", "fulfilled orders", "purchases", "website purchases", "orders", "conversions", "conv.", "results"],
+    "ad_name": ["ad_name"],
     "ad_copy": ["ad_copy", "ad copy", "primary text", "body", "text"],
     "cta": ["cta", "call to action"],
     "country": ["country", "country/territory", "country/territory (matched)", "shipping country"],
@@ -192,7 +193,6 @@ class _Ids:
     def __init__(self) -> None:
         self.by_ad: dict[tuple[str, str], str] = {}
         self.used: set[str] = set()
-        self.renamed = False
 
     def __call__(self, name: str, uid: str) -> str:
         key = (name, uid)
@@ -202,7 +202,6 @@ class _Ids:
             while new.lower() in self.used:
                 new, n = f"{base[:36]}_{n}", n + 1
             self.used.add(new.lower())
-            self.renamed |= new != name
             self.by_ad[key] = new
         return self.by_ad[key]
 
@@ -257,6 +256,7 @@ def convert(text: str, mapping: dict[str, str], constants: dict[str, str], order
             if rec[f].lower() in EMPTY:
                 rec[f] = "Unknown"
         rec["ad_id"] = ids(name, uid)
+        rec["ad_name"] = rec["ad_name"] or (name if name != rec["ad_id"] else "")
         rec["ad_copy"] = rec["ad_copy"] or name
         out.append(rec)
     if not out:
@@ -270,8 +270,6 @@ def convert(text: str, mapping: dict[str, str], constants: dict[str, str], order
         notes.append(f"{zeros} row{'s' * (zeros != 1)} had no outcome count and {'were' if zeros != 1 else 'was'} read as 0.")
     if fractions:
         notes.append("Part-counts such as 12.5 conversions were rounded down.")
-    if ids.renamed:
-        notes.append("Ad names were shortened to simple ids. The full name is kept as the ad copy.")
     currency = {m[1].upper() for h in (mapping.get("spend_usd", ""),) if (m := re.search(r"\(([A-Za-z]{3})\)\s*$", h))}
     cur_col = next((h for h in headers if norm(h) in ("currency", "currency code")), None)
     if cur_col:
@@ -311,7 +309,7 @@ def add_returns(ads: list[dict], text: str, counted_on: str) -> dict:
         raise UploadError(f"the returns file needs a column for {' and '.join(need)}")
     ids: dict[str, set[str]] = {}
     for r in ads:
-        for n in (r["ad_id"], r.get("ad_copy") or ""):
+        for n in (r["ad_id"], r.get("ad_name") or "", r.get("ad_copy") or ""):
             if n:
                 ids.setdefault(slug(n).lower(), set()).add(r["ad_id"])
     by_market = "market" in m

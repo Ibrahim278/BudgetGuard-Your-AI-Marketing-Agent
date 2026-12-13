@@ -292,8 +292,8 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
         snap = _snapshot(res, UPLOAD + upload_id)
         view = {**{k: snap[k] for k in ("brand", "budget_usd", "unallocated_usd", "as_of", "secondary_metric", "secondary_operator",
                                         "secondary_limit_pct", "success_event", "lines", "settle_days")},
-                "goal": u["brief"].get("goal"), "rationale": res["plan"]["rationale"], "expected_outcomes": res["expected"]["expected_outcomes"],
-                "waiting": [{k: w[k] for k in ("ad_id", "market", "mode", "ready_on")} for w in (res.get("settling") or {}).get("waiting", [])]}
+                "goal": u["brief"].get("goal"), "summary": track.client_summary(res, snap["lines"]), "expected_outcomes": res["expected"]["expected_outcomes"],
+                "waiting": [{k: w[k] for k in ("ad_id", "ad_name", "market", "mode", "ready_on")} for w in (res.get("settling") or {}).get("waiting", [])]}
         token = secrets.token_urlsafe(32)
         row = db.add("shares", user, case_id=UPLOAD + upload_id, token_hash=hashlib.sha256(token.encode()).hexdigest(), scenario=scenario,
                      snapshot=snap, view=view, can_decide="y" if body.can_decide else "n", expires_at=db.now() + timedelta(days=body.days))

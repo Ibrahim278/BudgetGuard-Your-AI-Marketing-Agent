@@ -124,3 +124,32 @@ def test_client_links_can_be_view_only_expire_and_be_switched_off():
     assert view(last["token"]) == 200
     client.delete(f"{P}/uploads/{uid}", headers=ME)
     assert view(last["token"]) == 404
+
+
+def test_people_see_ad_names_and_clients_get_plain_words():
+    head = CSV.splitlines()[0]
+    csv = (head + ",channel,ad_name\nGift_Pro_3,California,Meta,1200,80,4,80,900,2026-01-02,2026-01-10,2026-01-30,Feed,\n"
+           "deal,Texas,Meta,1000,90,14,90,900,2026-01-02,2026-01-10,2026-01-30,Reels,Deal – save 20%\n")
+    res = client.post(f"{P}/uploads/preview", json={"name": "x", "brief": BRIEF, "csv": csv}).json()
+    assert res["evaluation"]["verdict"] == "PASS" and res["plan"]["allocations_json"][0]["ad_variant_id"] == "Gift_Pro_3"
+    assert {k: a["ad_name"] for k, a in res["ads"].items()} == {"Gift_Pro_3": "Gift Pro 3", "deal": "Deal – save 20%"}
+    assert "Fund Gift Pro 3 in California" in res["plan"]["rationale"] and "Deal – save 20%" in res["plan"]["rationale"]
+    assert not any("Gift_Pro_3" in r["detail"] for r in res["plan"]["evidence_refs_json"])
+    uid = client.post(f"{P}/uploads", headers=ME, json={"name": "x", "brief": BRIEF, "csv": csv}).json()["id"]
+    tok = client.post(f"{P}/uploads/{uid}/shares", headers=ME, json={}).json()["token"]
+    plan = client.post(f"{P}/shared/view", json={"token": tok}).json()["plan"]
+    assert (plan["lines"][0]["ad_name"], plan["lines"][0]["placement"]) == ("Gift Pro 3", "Feed") and "rationale" not in plan
+    assert plan["summary"] == [
+        "We recommend putting $900 into Gift Pro 3 in California.",
+        "So far it has brought in 80 fulfilled orders at $15 each, with a return rate of 5.0%. The agreed limit is at or below 8%.",
+        "We left out Deal – save 20% in Texas because its return rate is 15.6%, outside the limit.",
+        "$1,100 is held back, because nothing else has enough evidence or room to spend it well.",
+        "We'll check the return rate again before suggesting a bigger budget."]
+
+
+def test_client_summary_when_nothing_is_funded():
+    csv = CSV.splitlines()[0] + "\ndeal,Texas,Meta,1000,90,14,90,900,2026-01-02,2026-01-10,2026-01-30\n"
+    uid = client.post(f"{P}/uploads", headers=ME, json={"name": "x", "brief": BRIEF, "csv": csv}).json()["id"]
+    tok = client.post(f"{P}/uploads/{uid}/shares", headers=ME, json={}).json()["token"]
+    said = client.post(f"{P}/shared/view", json={"token": tok}).json()["plan"]["summary"]
+    assert said[0].startswith("We recommend not spending") and len(said) == 2

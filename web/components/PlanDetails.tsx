@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { Comparison, DecisionMetric, PlanBody, PlanResponse } from "@/lib/api";
-import { money, postExplain, useHealth, words } from "@/lib/api";
+import { adName, money, placement, postExplain, useHealth, words } from "@/lib/api";
 import { Badge, Section } from "@/components/ui";
 import { TraceReplay } from "@/components/TraceReplay";
 
@@ -37,10 +37,10 @@ function Candidates({ data }: { data: PlanResponse }) {
             const sec = m.secondary;
             return (
               <tr key={i} className={isFunded ? "bg-blue-50/50" : ""}>
-                <td className="py-2 pr-3 font-mono text-xs">{m.ad_variant_id}</td>
+                <td className="py-2 pr-3 text-xs">{adName(data.ads, m.ad_variant_id)}</td>
                 <td className="pr-3">
                   <div>{s ? s.region || s.country : m.scope.scope_id}</div>
-                  <div className="text-xs text-zinc-500">{s && `${s.platform} · ${s.os} · ${s.language}`}</div>
+                  <div className="text-xs text-zinc-500">{s && [s.platform, placement(s), s.os, s.language].filter(Boolean).join(" · ")}</div>
                 </td>
                 <td className="pr-3 text-right tabular-nums">{money(m.spend_usd, 2)}</td>
                 <td className="pr-3 text-right tabular-nums">{m.qualifying_outcomes}</td>
@@ -189,7 +189,7 @@ export function PlanDetails({ data, submitted }: { data: PlanResponse; submitted
               <div className="space-y-3 text-sm">
                 {plan.creative_recommendations_json.map((r, i) => (
                   <div key={i} className="rounded-lg border border-zinc-200 p-4">
-                    <div className="font-mono text-xs text-zinc-500">{r.ad_variant_id} · {r.element}</div>
+                    <div className="font-mono text-xs text-zinc-500">{adName(data.ads, r.ad_variant_id)} · {r.element}</div>
                     {r.reference && <p className="mt-1 text-zinc-600">Now: “{r.reference}”</p>}
                     <p className="mt-1 font-medium">{r.proposed_change}</p>
                     {r.brief?.draft_variant?.opening_line && (
@@ -230,7 +230,7 @@ export function PlanDetails({ data, submitted }: { data: PlanResponse; submitted
             <ul className="max-h-96 space-y-2 overflow-y-auto text-sm">
               {plan.evidence_refs_json.map((e, i) => (
                 <li key={i}>
-                  <span className="font-mono text-xs text-brand">{e.source_id}</span>
+                  <span className="font-mono text-xs text-brand">{adName(data.ads, e.source_id)}</span>
                   <p className="text-zinc-700">{e.detail}</p>
                 </li>
               ))}

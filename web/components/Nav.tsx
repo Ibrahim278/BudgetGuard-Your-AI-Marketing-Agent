@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -35,7 +36,7 @@ export function Nav({ auth }: { auth?: React.ReactNode }) {
     <header className="no-print sticky top-0 z-20 border-b border-zinc-200 bg-white/85 backdrop-blur">
       <nav className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 text-sm">
         <Link href="/" className="mr-3 flex items-center gap-2 font-semibold">
-          <span className="grid h-7 w-7 place-items-center rounded-md bg-brand text-[#fff]">$</span>
+          <Image src="/icon.svg" alt="" width={28} height={28} unoptimized />
           BudgetGuard
         </Link>
         {!bare && <div className="hidden items-center gap-1 lg:flex">{LINKS.map(([h, l]) => link(h, l))}</div>}

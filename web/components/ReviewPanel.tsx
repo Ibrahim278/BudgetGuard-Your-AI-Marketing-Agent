@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { useSWRConfig } from "swr";
 import { jsonOrThrow, useAuth, useAuthed } from "@/lib/auth";
 import { money } from "@/lib/api";
 import { Section } from "@/components/ui";
@@ -19,6 +20,7 @@ export function ReviewPanel({ caseId, scenario }: { caseId: string; scenario: Re
   const { user, features, authFetch } = useAuth();
   const reviews = useAuthed<Review[]>(`/api/py/reviews?case_id=${encodeURIComponent(caseId)}`);
   const comments = useAuthed<Comment[]>(`/api/py/comments?case_id=${encodeURIComponent(caseId)}`);
+  const { mutate } = useSWRConfig();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -39,6 +41,8 @@ export function ReviewPanel({ caseId, scenario }: { caseId: string; scenario: Re
       else await jsonOrThrow(await authFetch("/api/py/comments", { method: "POST", body: JSON.stringify({ case_id: caseId, body: note }) }));
       setNote("");
       await Promise.all([reviews.mutate(), comments.mutate()]);
+      // an approval opens "Plan vs. actual" on the same page
+      if (status) mutate((k) => Array.isArray(k) && typeof k[0] === "string" && k[0].endsWith("/results"));
     } catch (e) {
       setErr(String((e as Error).message));
     } finally {

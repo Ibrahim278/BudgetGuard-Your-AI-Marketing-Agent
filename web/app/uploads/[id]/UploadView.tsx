@@ -10,7 +10,9 @@ import { ExportButtons } from "@/components/Export";
 import { EvidenceGuard } from "@/components/EvidenceGuard";
 import { FundedEvidence } from "@/components/FundedEvidence";
 import { PlanDetails } from "@/components/PlanDetails";
+import { PlanVsActual } from "@/components/PlanVsActual";
 import { ReviewPanel } from "@/components/ReviewPanel";
+import { ShareLinks } from "@/components/ShareLinks";
 import { SettlingNotice } from "@/components/SettlingNotice";
 import { SignInCard } from "@/components/SignIn";
 import { ErrorBox, Loading, Section } from "@/components/ui";
@@ -31,6 +33,7 @@ export default function UploadView() {
   if (!user) return <SignInCard why="Saved datasets belong to your account." />;
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Loading what="Planning" />;
+  const scenario = { budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit, evidence_guard: guard };
   const inp = "w-28 rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm";
   return (
     <div className="space-y-6">
@@ -41,7 +44,7 @@ export default function UploadView() {
           <span className="text-xs text-zinc-500">from {data.upload.source.replace("_", " ")} · {new Date(data.upload.created_at).toLocaleDateString()}</span>
           <span className="ml-auto"><ExportButtons
             data={data}
-            download={(fmt) => authFetch(`/api/py/uploads/${id}/export/${fmt}`, { method: "POST", body: JSON.stringify({ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit, evidence_guard: guard }) })}
+            download={(fmt) => authFetch(`/api/py/uploads/${id}/export/${fmt}`, { method: "POST", body: JSON.stringify(scenario) })}
           /></span>
         </div>
       </div>
@@ -57,7 +60,9 @@ export default function UploadView() {
         <FundedEvidence data={data} />
         <SettlingNotice data={data} />
       </Section>
-      <ReviewPanel caseId={`upload:${id}`} scenario={{ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit, evidence_guard: guard }} />
+      <ReviewPanel caseId={`upload:${id}`} scenario={scenario} />
+      <ShareLinks uploadId={id} scenario={scenario} />
+      <PlanVsActual uploadId={id} />
       <PlanDetails data={data} />
     </div>
   );

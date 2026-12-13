@@ -4,7 +4,7 @@ What started as a Hackathon Prototype for the HackerRank Orchestrate has been bu
 BudgetGuard is now a full web product that decides where a marketing team's next dollar should go, shows the evidence
 behind every amount, and checks each plan with an independent evaluator before anyone acts on it.
 
-**Live app: [budgetguard-ai.vercel.app](https://budgetguard-ai.vercel.app)**. Browse the 30 demo clients without an account, or sign in
+**Live app: [www.budgetguard-ai.com](https://www.budgetguard-ai.com)**. Browse the 30 demo clients without an account, or sign in
 with Google or GitHub to save your own.
 
 [![CI](https://github.com/Ibrahim278/BudgetGuard-Your-AI-Marketing-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Ibrahim278/BudgetGuard-Your-AI-Marketing-Agent/actions/workflows/ci.yml)
@@ -97,8 +97,8 @@ can rewrite explanations, read plain-English questions and draft creative copy, 
 
 ### Teams and accounts
 - **Sign-in with Supabase** (Google, GitHub or an email link). The page shows only the providers that are switched on, and
-  sign-in asks for an email address and basic profile, nothing else. See the [privacy policy](https://budgetguard-ai.vercel.app/privacy)
-  and [terms](https://budgetguard-ai.vercel.app/terms).
+  sign-in asks for an email address and basic profile, nothing else. See the [privacy policy](https://www.budgetguard-ai.com/privacy)
+  and [terms](https://www.budgetguard-ai.com/terms).
 - **Team workspaces**: a personal workspace for everyone, agency workspaces with one-time invite links (optionally locked
   to an email) and owner, admin and member roles. Everything below is shared inside a workspace.
 - **Approvals and comments** on any plan, with a snapshot of exactly what was approved, and a decision history.
@@ -106,8 +106,14 @@ can rewrite explanations, read plain-English questions and draft creative copy, 
   guardrail room, money held back or what still awaits a decision.
 
 ### Your own data
-- **Plan your own client**: upload a CSV of ads and results; BudgetGuard builds a dataset and runs the same planner and
-  evaluator on it.
+- **Plan your own client**: load an export from Meta Ads or Google Ads (CSV) and BudgetGuard matches the columns, shows you the
+  match to confirm, and says what it skipped or changed. Add returns from a store report with one row per ad. The same planner
+  and evaluator then run on it.
+- **Client links**: share a plan by private link, frozen exactly as it was. The client needs no account and can approve it or ask
+  for changes, once. Links expire, can be switched off, and only a hash of each is stored.
+- **Plan vs. actual**: after an approved plan has run, enter the real numbers. Each ad is compared with what its evidence predicted
+  for the money actually spent, and is only called better or worse when chance is an unlikely explanation. The *Track record* tab
+  adds up every plan.
 - **Ad platform connectors** for Meta and Google Ads (credentials encrypted at rest). Google Ads signs in with a service
   account key or an OAuth refresh token; no developer token is needed since Google retired them in September 2026.
   A sync can refresh an existing dataset, skips the newest days that platforms still revise, and keeps the guardrail
@@ -117,7 +123,7 @@ can rewrite explanations, read plain-English questions and draft creative copy, 
 
 ## Try it in two minutes
 
-Open [Upload](https://budgetguard-ai.vercel.app/upload), set the budget to `2000`, leave the other settings alone and paste this
+Open [Upload](https://www.budgetguard-ai.com/upload), set the budget to `2000`, leave the other settings alone and paste this
 made-up data for a retailer selling earbuds:
 
 ```csv
@@ -257,6 +263,8 @@ More detail: [`code/README.md`](code/README.md).
 │   ├── insights.py               confidence, budget curve, portfolio, evidence rules
 │   ├── ask.py                    plain-English questions (Claude or rules)
 │   ├── uploads.py                CSV uploads -> agent dataset
+│   ├── columns.py                matches Meta, Google and store exports to the upload format
+│   ├── track.py                  plan vs. actual: expected results, chance test, guardrail
 │   ├── accounts.py               reviews, comments, uploads, alerts, connections, review queue
 │   ├── workspaces.py             team workspaces, members, invite links
 │   ├── auth.py / db.py           Supabase token check; SQLAlchemy storage (SQLite or Postgres)
@@ -271,7 +279,7 @@ More detail: [`code/README.md`](code/README.md).
 ├── web/                          Next.js frontend
 │   ├── app/                      dashboard, requests, review, cases, clients, ask, compare, tests,
 │   │                             upload, uploads, account, join, evaluation, about,
-│   │                             privacy, terms
+│   │                             share, privacy, terms
 │   ├── components/               charts, what-if, plan details, evidence table, team, exports
 │   ├── lib/                      typed API client, auth context
 │   └── e2e/                      Playwright tests
@@ -382,6 +390,9 @@ Interactive docs are served at `/api/py/docs`.
 | POST | `/api/py/curve`, `/api/py/export/{pdf,csv}` | Budget sweep; downloads |
 | GET | `/api/py/portfolio`, `/api/py/ab-tests`, `/api/py/evaluation` | Budget review, A/B gallery, evaluator summary |
 | POST | `/api/py/uploads/preview` | Plan a CSV without saving it |
+| POST | `/api/py/uploads/{columns,convert,returns}` | Match an ad export's columns, convert it, add store returns (nothing is stored) |
+| GET, POST | `/api/py/uploads/{id}/results`, `/api/py/track-record` | Plan vs. actual |
+| GET, POST | `/api/py/uploads/{id}/shares`; `/api/py/shared/view`, `/api/py/shared/decision` | Client links; what the client's page calls |
 | GET, POST | `/api/py/uploads`, `/api/py/uploads/{id}/plan`, `/api/py/uploads/{id}/export/{fmt}` | Saved datasets |
 | GET, POST | `/api/py/reviews`, `/api/py/comments`, `/api/py/review-queue` | Approvals, comments, review queue |
 | GET, POST | `/api/py/workspaces`, `/api/py/workspace/members`, `/api/py/workspace/invites`, `/api/py/invites/accept` | Teams (pick one with the `X-Workspace` header) |
@@ -410,6 +421,9 @@ Playwright tests.
   `evaluation.md` predates it and is left as submitted.
 - **Postgres isn't covered by automated tests.** Tests run on SQLite; the live site is what exercises Supabase Postgres.
 - **Email links need your own SMTP server** to reach people outside your Supabase organization.
+- **Exports are matched by column name.** Tested on sample files in the Meta and Google layouts, not yet on a wide range of real
+  ones. Excel files must be saved as CSV, and raw order lists with no ad name can't be matched to ads.
+- **A client link proves the link, not the person.** Whoever opens it types their own name.
 - **Connectors untested on live accounts.** Meta and Google Ads calls are tested against recorded responses only.
 - **Decision support, not autopilot.** Plans are drafts for a person to approve; BudgetGuard never moves money itself.
 - **Synthetic data.** The performance figures in `dataset/` are synthetic.

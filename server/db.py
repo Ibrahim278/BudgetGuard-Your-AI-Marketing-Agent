@@ -96,7 +96,28 @@ invites = Table("sg_invites", meta, *_cols(               # user_id = who sent i
     Column("used_by", String(64)),
 ))
 
-TABLES = {"workspaces": workspaces, "members": members, "invites": invites, "reviews": reviews, "comments": comments, "uploads": uploads, "alert_rules": alert_rules, "connections": connections}
+results = Table("sg_results", meta, *_cols(               # what really happened after an approved plan ran
+    Column("case_id", String(64), nullable=False, index=True),
+    Column("review_id", String(32), nullable=False, index=True),
+    Column("delivered_from", String(10), nullable=False),
+    Column("delivered_to", String(10), nullable=False),
+    Column("counted_on", String(10), nullable=False),
+    Column("lines", JSON, nullable=False),
+))
+
+shares = Table("sg_shares", meta, *_cols(                 # client links; user_id = who made it
+    Column("case_id", String(64), nullable=False, index=True),
+    Column("token_hash", String(64), nullable=False, unique=True),
+    Column("scenario", JSON),
+    Column("snapshot", JSON, nullable=False),              # saved as the review's snapshot if the client decides
+    Column("view", JSON, nullable=False),                  # exactly what the client sees
+    Column("can_decide", String(1), nullable=False, default="y"),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("decided_at", DateTime(timezone=True)),
+    Column("decision", JSON),
+))
+
+TABLES = {"results": results, "shares": shares, "workspaces": workspaces, "members": members, "invites": invites, "reviews": reviews, "comments": comments, "uploads": uploads, "alert_rules": alert_rules, "connections": connections}
 
 
 def database_url() -> str:
@@ -222,6 +243,34 @@ def claim_invite(token_hash: str, user: dict) -> dict | None:
         if n != 1:
             return None
         return _row(c.execute(select(t).where(t.c.token_hash == token_hash)).one())
+
+
+def find_share(token_hash: str) -> dict | None:
+    with engine().connect() as c:
+        r = c.execute(select(shares).where(shares.c.token_hash == token_hash, shares.c.expires_at > now())).one_or_none()
+    return _row(r) if r else None
+
+
+def decide_share(token_hash: str, decision: dict) -> dict | None:
+    """Record a client's decision once. The claim and the review are saved together or not at all."""
+    t, when = shares, now()
+    with engine().begin() as c:
+        n = c.execute(update(t).where(t.c.token_hash == token_hash, t.c.decided_at.is_(None), t.c.can_decide == "y", t.c.expires_at > when)
+                      .values(decided_at=when, decision=decision)).rowcount
+        if n != 1:
+            return None
+        s = c.execute(select(t).where(t.c.token_hash == token_hash)).one()
+        c.execute(insert(reviews).values(id=_id(), user_id=f"client:{s.id}", user_email=f"{decision['name']} (client link)",
+                                         workspace_id=s.workspace_id, created_at=when, case_id=s.case_id, status=decision["status"],
+                                         comment=decision["comment"], scenario=s.scenario, snapshot=s.snapshot))
+        return _row(s)
+
+
+def delete_case(case_id: str, workspace_id: str) -> None:
+    """Remove the client links and results that hang off a deleted upload."""
+    with engine().begin() as c:
+        for t in (shares, results):
+            c.execute(t.delete().where(t.c.case_id == case_id, t.c.workspace_id == workspace_id))
 
 
 def dumps(x: Any) -> str:

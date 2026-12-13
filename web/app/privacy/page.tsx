@@ -22,7 +22,11 @@ export default function Privacy() {
             Gmail, Drive, repositories or any other data.
           </li>
           <li>
-            <strong>Data you add.</strong> Campaign files you upload, plans you save, approvals, comments and workspace invites.
+            <strong>Data you add.</strong> Campaign files you upload, plans you save, real results you enter, approvals, comments and workspace invites.
+          </li>
+          <li>
+            <strong>Client links.</strong> If you share a plan by link, anyone with the link can see that plan until it expires or you
+            switch it off. If they approve it or ask for changes, we store the name and note they enter and show them to your workspace.
           </li>
           <li>
             <strong>Questions you type.</strong> If you use the plain-English question box or ask for a rewritten explanation, the text
@@ -65,7 +69,7 @@ export default function Privacy() {
       <section className="space-y-2">
         <h2 className="text-base font-semibold text-zinc-900">Keeping and deleting data</h2>
         <p>
-          We keep your account and data while your account is open. You can delete uploads from the app at any time. To delete your
+          We keep your account and data while your account is open. You can delete uploads, with their client links and entered results, from the app at any time. To delete your
           account and everything in it, or to get a copy of your data, email{" "}
           <a className="text-brand hover:underline" href="mailto:ibrahimirfan278@gmail.com">ibrahimirfan278@gmail.com</a> and we
           will act within 30 days.

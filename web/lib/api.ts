@@ -201,6 +201,8 @@ export function money(x: number | null | undefined, digits = 0) {
   });
 }
 
+/** "fulfilled_order" -> "fulfilled orders"; names that already end in s stay as they are. */
+export const plural = (s: string | null | undefined) => words(s).replace(/([^s])$/, "$1s");
 export const words = (s: string | null | undefined) => (s ?? "").replace(/_/g, " ");
 
 // ---- product endpoints -------------------------------------------------------

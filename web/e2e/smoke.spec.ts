@@ -113,3 +113,65 @@ test("download a client PDF and a CSV of a plan", async ({ page }) => {
   const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export CSV" }).click()]);
   expect(csv.suggestedFilename()).toBe("Cadbury-case_41-plan.csv");
 });
+
+test("a Meta export is matched, gets its returns from the store and is planned", async ({ page }) => {
+  await page.goto("/upload");
+  await expect(page.locator("textarea")).toHaveValue(/ad_id,market/);
+  const meta = "Reporting starts,Reporting ends,Ad name,Region,Purchases,Amount spent (USD)\n2026-11-02,2026-11-15,Holiday gift,California,80,1200\n2026-11-02,2026-11-15,Trade in,New York,40,800\n";
+  await page.locator('input[type="file"]').first().setInputFiles({ name: "meta.csv", mimeType: "text/csv", buffer: Buffer.from("﻿" + meta, "utf16le") });
+  await expect(page.getByText("This looks like a Meta Ads export with 2 rows.")).toBeVisible();
+  await expect(page.getByLabel("Market", { exact: true })).toHaveValue("Region");
+  await page.getByRole("button", { name: "Use these columns" }).click();
+  await expect(page.getByText("no return counts here")).toBeVisible();
+  const store = "UTM content,Shipping region,Orders,Returns\nHoliday gift,California,80,4\nTrade in,New York,40,2\n";
+  await page.locator('input[type="file"]').nth(1).setInputFiles({ name: "store.csv", mimeType: "text/csv", buffer: Buffer.from(store) });
+  await expect(page.getByText("Added returns to 2 of 2 rows.")).toBeVisible();
+  await page.getByRole("button", { name: "Plan it" }).click();
+  await expect(page.getByText("Fund Holiday_gift in California")).toBeVisible();
+});
+
+test("a client approves a shared plan, then real results are compared with it", async ({ page, browser }) => {
+  await page.goto("/account");
+  await page.getByPlaceholder("you@agency.com").fill("share@example.com");
+  await page.getByText("Email me a link").click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await page.goto("/upload");
+  await page.locator("textarea").fill(
+    "ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,delivery_date,reported_on\ngift,California,facebook,1200,80,4,80,2025-11-02,2025-11-30\n",
+  );
+  await page.getByLabel("Results as of").fill("2025-12-01");
+  await page.getByRole("button", { name: "Plan it" }).click();
+  await page.getByRole("button", { name: "Save to my account" }).click();
+  await page.getByText("Saved. Open it").click();
+  await page.getByRole("button", { name: "Create client link" }).click();
+  const link = await page.getByLabel("Client link").inputValue();
+  expect(link).toContain("/share#");
+
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
+  const guest = await ctx.newPage();
+  await guest.goto(link);
+  await expect(guest.getByRole("heading", { name: "Acme Shoes" })).toBeVisible();
+  await expect(guest.getByRole("link", { name: "Dashboard" })).toHaveCount(0);
+  expect(await guest.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await guest.screenshot({ path: `${process.env.SHOTS}/client.png`, fullPage: true });
+  await guest.getByLabel("Your name").fill("Dana");
+  await guest.getByRole("button", { name: "Approve this plan" }).click();
+  await expect(guest.getByRole("status")).toContainText("Approved by Dana");
+  await expect(guest.getByRole("button", { name: "Approve this plan" })).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByText("Approved by Dana", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Enter results" }).click();
+  await page.getByLabel("First day").fill("2025-12-02");
+  await page.getByLabel("Last day").fill("2025-12-10");
+  await page.getByLabel("Counted on").fill("2026-01-10");
+  for (const [label, v] of [["Spent ($), gift", "300"], ["fulfilled orders, gift", "21"], ["return rate: count", "1"], ["out of", "21"]]) await page.getByLabel(label).fill(v);
+  await page.getByRole("button", { name: "Compare with the plan" }).click();
+  await expect(page.getByText("21 fulfilled orders for $300, against about 20 expected")).toBeVisible();
+  await expect(page.getByText("● In line").first()).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/results.png`, fullPage: true });
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Track record" }).click();
+  await expect(page.getByText("1 of 1").first()).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/track.png`, fullPage: true });
+});

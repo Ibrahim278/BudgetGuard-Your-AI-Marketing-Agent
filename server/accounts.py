@@ -1,16 +1,20 @@
 """Routes that need a signed-in user: reviews, comments, history, uploads, alerts, connectors."""
 
+import hashlib
 import os
-from datetime import date
+import secrets
+from datetime import date, timedelta
 from typing import Any, Callable
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from . import alerts as al
+from . import columns as cols
 from . import connectors as cx
 from . import db
 from . import export as ex
+from . import track
 from . import uploads as up
 from .auth import accounts_enabled, supabase_url
 from .workspaces import current_member
@@ -44,7 +48,11 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
         return {"campaign_id": campaign_id, "brand": (res.get("client") or {}).get("brand"),
                 "allocations": res["plan"]["allocations_json"], "unallocated_usd": res["plan"]["unallocated_budget_usd"],
                 "verdict": res["evaluation"]["verdict"], "budget_usd": res["request"]["budget_usd"],
-                "secondary_limit_pct": res["request"]["secondary_limit_pct"], "as_of": res["request"]["as_of"]}
+                "secondary_limit_pct": res["request"]["secondary_limit_pct"], "as_of": res["request"]["as_of"],
+                # what the plan expected, for comparing with what really happened
+                "secondary_metric": res["request"]["secondary_metric"], "secondary_operator": res["request"]["secondary_operator"],
+                "success_event": res["request"]["success_event"], "settle_days": (res.get("settling") or {}).get("days"),
+                "lines": track.plan_lines(res)}
 
     def _replan(case_id: str, scenario: dict, workspace_id: str) -> tuple[dict, str]:
         """Plan a demo request or a saved upload ("upload:<id>") with a review's scenario."""
@@ -90,6 +98,39 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
     def template() -> dict:
         return {"csv": up.TEMPLATE, "required": up.REQUIRED, "optional": up.OPTIONAL}
 
+    class ColumnsIn(BaseModel):
+        csv: str = Field(min_length=3, max_length=5_000_000)
+
+    class ConvertIn(ColumnsIn):
+        mapping: dict[str, str | None]
+        constants: dict[str, str | None] = Field(default_factory=dict)
+        date_order: str = Field("", pattern="^(mdy|dmy|ambiguous|)$")
+
+    class ReturnsIn(BaseModel):
+        csv: str = Field(min_length=10, max_length=2_000_000)        # results already in the upload format
+        returns_csv: str = Field(min_length=3, max_length=5_000_000)
+        counted_on: date
+
+    def _or_422(fn: Callable[[], Any]) -> Any:
+        try:
+            return fn()
+        except up.UploadError as e:
+            raise HTTPException(422, str(e)) from e
+
+    # These read a file and answer; nothing is stored, so no sign-in is needed.
+    @r.post("/uploads/columns")
+    def match_columns(body: ColumnsIn) -> dict:
+        return _or_422(lambda: cols.inspect(body.csv))
+
+    @r.post("/uploads/convert")
+    def convert_columns(body: ConvertIn) -> dict:
+        return _or_422(lambda: cols.convert(body.csv, {k: v for k, v in body.mapping.items() if v},
+                                            {k: v for k, v in body.constants.items() if v}, body.date_order))
+
+    @r.post("/uploads/returns")
+    def add_returns(body: ReturnsIn) -> dict:
+        return _or_422(lambda: cols.add_returns(up.parse_csv(body.csv), body.returns_csv, body.counted_on.isoformat()))
+
     @r.post("/uploads/preview")
     def preview(body: UploadIn) -> dict:
         """Plan uploaded data without saving it (no sign-in needed)."""
@@ -133,7 +174,174 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
 
     @r.delete("/uploads/{upload_id}")
     def delete_upload(upload_id: str, user: dict = Depends(current_member)) -> dict:
+        db.delete_case(UPLOAD + upload_id, user["workspace_id"])
         return {"deleted": db.delete("uploads", upload_id, workspace_id=user["workspace_id"])}
+
+    # -- plan vs. actual -----------------------------------------------------------
+    def _approved(case_id: str, ws: str) -> list[dict]:
+        return [v for v in db.list_rows("reviews", workspace_id=ws, case_id=case_id, limit=1000) if v["status"] == "approved"]
+
+    def _own_upload(upload_id: str, user: dict) -> dict:
+        u = db.get("uploads", upload_id, workspace_id=user["workspace_id"])
+        if not u:
+            raise HTTPException(404, "upload not found")
+        return u
+
+    class ActualLine(BaseModel):
+        line: int = Field(ge=0)
+        spend_usd: float = Field(ge=0, le=1e9, allow_inf_nan=False)
+        outcomes: int = Field(ge=0, le=10**9)
+        guardrail_numerator: int | None = Field(None, ge=0, le=10**9)
+        guardrail_denominator: int | None = Field(None, ge=0, le=10**9)
+
+    class ActualsIn(BaseModel):
+        review_id: str
+        delivered_from: date
+        delivered_to: date
+        counted_on: date
+        lines: list[ActualLine] = Field(min_length=1, max_length=500)
+
+    @r.get("/uploads/{upload_id}/results")
+    def get_results(upload_id: str, user: dict = Depends(current_member)) -> dict:
+        """Approved plans for this upload that can be scored, each with its latest real results."""
+        _own_upload(upload_id, user)
+        case_id = UPLOAD + upload_id
+        latest: dict[str, dict] = {}
+        for x in db.list_rows("results", workspace_id=user["workspace_id"], case_id=case_id, limit=1000):
+            latest.setdefault(x["review_id"], x)
+        out, older = [], 0
+        for v in _approved(case_id, user["workspace_id"]):
+            snap = v["snapshot"] or {}
+            if "lines" not in snap:            # approved before expectations were saved
+                older += 1
+                continue
+            if not snap["lines"]:
+                continue
+            res = latest.get(v["id"])
+            out.append({"review_id": v["id"], "approved_by": v["user_email"], "approved_at": v["created_at"], "snapshot": snap,
+                        "result": res and {k: res[k] for k in ("delivered_from", "delivered_to", "counted_on", "lines", "created_at", "user_email")},
+                        "report": track.compare(snap, res) if res else None})
+        return {"plans": out, "approved_before_tracking": older}
+
+    @r.post("/uploads/{upload_id}/results")
+    def save_results(upload_id: str, body: ActualsIn, user: dict = Depends(current_member)) -> dict:
+        _own_upload(upload_id, user)
+        case_id = UPLOAD + upload_id
+        v = next((v for v in _approved(case_id, user["workspace_id"]) if v["id"] == body.review_id), None)
+        if not v or not (v["snapshot"] or {}).get("lines"):
+            raise HTTPException(404, "approved plan not found")
+        snap = v["snapshot"]
+        if not body.delivered_from <= body.delivered_to <= body.counted_on:
+            raise HTTPException(422, "Dates should run in order: first day, last day, then the day you counted")
+        if body.counted_on > date.today() + timedelta(days=1):       # a day of slack for time zones
+            raise HTTPException(422, "The day you counted can't be in the future")
+        if body.delivered_from.isoformat() < snap["as_of"]:
+            raise HTTPException(422, f"These results start before the plan's evidence ended on {snap['as_of']}. Enter only what ran after it.")
+        seen = [x.line for x in body.lines]
+        if len(set(seen)) != len(seen) or max(seen) >= len(snap["lines"]):
+            raise HTTPException(422, "Enter each funded ad once")
+        for x in body.lines:
+            name = snap["lines"][x.line]["ad_id"]
+            if (x.guardrail_numerator is None) != (x.guardrail_denominator is None):
+                raise HTTPException(422, f"{name}: the guardrail needs both numbers")
+            if (x.guardrail_numerator or 0) > (x.guardrail_denominator or 0):
+                raise HTTPException(422, f"{name}: the guardrail count is larger than the total it comes from")
+            if x.outcomes and not x.spend_usd:
+                raise HTTPException(422, f"{name}: enter what was spent to get those outcomes")
+        if not any(x.spend_usd for x in body.lines):
+            raise HTTPException(422, "Enter spend for at least one ad")
+        row = db.add("results", user, case_id=case_id, review_id=v["id"], delivered_from=body.delivered_from.isoformat(),
+                     delivered_to=body.delivered_to.isoformat(), counted_on=body.counted_on.isoformat(), lines=[x.model_dump() for x in body.lines])
+        return {"report": track.compare(snap, row)}
+
+    @r.get("/track-record")
+    def track_record(user: dict = Depends(current_member)) -> dict:
+        """Every approved plan in this workspace that has real results, scored the same way."""
+        ws = user["workspace_id"]
+        approved = {v["id"]: v for v in db.list_rows("reviews", workspace_id=ws, status="approved", limit=2000)}
+        items, seen = [], set()
+        for x in db.list_rows("results", workspace_id=ws, limit=2000):     # newest first: later counts replace earlier ones
+            v = approved.get(x["review_id"])
+            if x["review_id"] in seen or not v:
+                continue
+            seen.add(x["review_id"])
+            rep = track.compare(v["snapshot"], x)
+            items.append({"case_id": x["case_id"], "brand": v["snapshot"].get("brand"), "success_event": v["snapshot"].get("success_event"),
+                          "approved_at": v["created_at"], "delivered_from": x["delivered_from"], "delivered_to": x["delivered_to"],
+                          **{k: rep[k] for k in ("spend_usd", "outcomes", "expected_outcomes", "verdict", "guardrail_kept", "guardrail_judged")}})
+        return {"items": items, "plans": len(items), "spend_usd": round(sum(i["spend_usd"] for i in items), 2),
+                "verdicts": {k: sum(1 for i in items if i["verdict"] == k) for k in ("better", "in_line", "worse", "unknown")},
+                "guardrail_kept": sum(i["guardrail_kept"] for i in items), "guardrail_judged": sum(i["guardrail_judged"] for i in items)}
+
+    # -- client links --------------------------------------------------------------
+    class ShareIn(UploadPlanIn):
+        days: int = Field(30, ge=1, le=90)
+        can_decide: bool = True
+
+    def _public(row: dict) -> dict:
+        return {k: row[k] for k in ("id", "created_at", "expires_at", "decided_at", "decision", "user_email")} | {"can_decide": row["can_decide"] == "y"}
+
+    @r.post("/uploads/{upload_id}/shares")
+    def share(upload_id: str, body: ShareIn, user: dict = Depends(current_member)) -> dict:
+        """Freeze the plan as it is now and return a private link's token, once. Only its hash is stored."""
+        u = _own_upload(upload_id, user)
+        scenario = body.model_dump(include={"budget_usd", "secondary_limit_pct", "evidence_guard"}, exclude_none=True)
+        res = plan_upload(u["brief"], u["rows"], scenario)
+        if res["evaluation"]["verdict"] == "FAIL":
+            raise HTTPException(409, "This plan fails the evaluator's checks. Fix that before sharing it with a client.")
+        snap = _snapshot(res, UPLOAD + upload_id)
+        view = {**{k: snap[k] for k in ("brand", "budget_usd", "unallocated_usd", "as_of", "secondary_metric", "secondary_operator",
+                                        "secondary_limit_pct", "success_event", "lines", "settle_days")},
+                "goal": u["brief"].get("goal"), "rationale": res["plan"]["rationale"], "expected_outcomes": res["expected"]["expected_outcomes"],
+                "waiting": [{k: w[k] for k in ("ad_id", "market", "mode", "ready_on")} for w in (res.get("settling") or {}).get("waiting", [])]}
+        token = secrets.token_urlsafe(32)
+        row = db.add("shares", user, case_id=UPLOAD + upload_id, token_hash=hashlib.sha256(token.encode()).hexdigest(), scenario=scenario,
+                     snapshot=snap, view=view, can_decide="y" if body.can_decide else "n", expires_at=db.now() + timedelta(days=body.days))
+        return {**_public(row), "token": token}
+
+    @r.get("/uploads/{upload_id}/shares")
+    def list_shares(upload_id: str, user: dict = Depends(current_member)) -> list[dict]:
+        _own_upload(upload_id, user)
+        return [_public(s) for s in db.list_rows("shares", workspace_id=user["workspace_id"], case_id=UPLOAD + upload_id)]
+
+    @r.delete("/shares/{share_id}")
+    def revoke_share(share_id: str, user: dict = Depends(current_member)) -> dict:
+        return {"deleted": db.delete("shares", share_id, workspace_id=user["workspace_id"])}
+
+    # The token comes in the body, and after # in the web link, so it stays out of server logs.
+    class TokenIn(BaseModel):
+        token: str = Field(min_length=20, max_length=100)
+
+    class DecisionIn(TokenIn):
+        status: str = Field(pattern="^(approved|changes_requested)$")
+        name: str = Field(min_length=1, max_length=80)
+        comment: str | None = Field(None, max_length=4000)
+
+    def _open(token: str) -> dict:
+        s = db.find_share(hashlib.sha256(token.encode()).hexdigest())
+        if not s:
+            raise HTTPException(404, "This link has expired or was switched off. Ask for a new one.")
+        return s
+
+    def _client_view(s: dict) -> dict:
+        return {"plan": s["view"], "can_decide": s["can_decide"] == "y", "expires_at": s["expires_at"], "decision": s["decision"], "decided_at": s["decided_at"]}
+
+    @r.post("/shared/view")
+    def shared_view(body: TokenIn, response: Response) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        return _client_view(_open(body.token))
+
+    @r.post("/shared/decision")
+    def shared_decision(body: DecisionIn, response: Response) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        s, name = _open(body.token), " ".join(body.name.split())
+        if s["can_decide"] != "y":
+            raise HTTPException(403, "This link is for viewing only")
+        if not name:
+            raise HTTPException(422, "Enter your name")
+        if not db.decide_share(s["token_hash"], {"status": body.status, "name": name, "comment": (body.comment or "").strip() or None}):
+            raise HTTPException(409, "A decision was already recorded for this plan")
+        return _client_view(_open(body.token))
 
     # -- alerts ------------------------------------------------------------------
     class AlertIn(BaseModel):

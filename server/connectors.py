@@ -1,0 +1,171 @@
+"""Pull ad results from Meta and Google Ads into SpendGuard's upload format.
+
+Each connector returns rows shaped like an uploaded CSV (ad, market, platform,
+spend, outcomes), so the unchanged planner can plan them. Credentials are stored
+encrypted with SPENDGUARD_SECRET_KEY (a Fernet key); without it, connectors are off.
+
+Guardrail metrics (returns, cancellations, uninstalls) usually live outside ad
+platforms, so synced rows carry no guardrail counts: add them with a CSV upload.
+"""
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import defaultdict
+from datetime import date, timedelta
+from typing import Any, Callable
+
+META_VERSION = os.environ.get("META_GRAPH_VERSION", "v24.0")
+GOOGLE_ADS_VERSION = os.environ.get("GOOGLE_ADS_API_VERSION", "v26")
+
+SETTLE_DAYS = int(os.environ.get("SPENDGUARD_SETTLE_DAYS", "3"))
+
+HttpFn = Callable[[str, str, dict, bytes | None], dict]
+
+
+class ConnectorError(RuntimeError):
+    pass
+
+
+def _http(method: str, url: str, headers: dict, body: bytes | None) -> Any:
+    req = urllib.request.Request(url, data=body, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode(errors="replace")[:400]
+        raise ConnectorError(f"{exc.code} from {urllib.parse.urlparse(url).netloc}: {detail}") from exc
+    except urllib.error.URLError as exc:
+        raise ConnectorError(f"could not reach {urllib.parse.urlparse(url).netloc}: {exc.reason}") from exc
+
+
+def settled_until(until: str, settle_days: int | None = None, today: date | None = None) -> str:
+    """Last day safe to plan on. Meta and Google keep revising the newest days (late
+    conversions, invalid-click refunds), so days inside the settling window are skipped."""
+    days = SETTLE_DAYS if settle_days is None else max(0, int(settle_days))
+    last = (today or date.today()) - timedelta(days=days)
+    return min(date.fromisoformat(until), last).isoformat()
+
+
+def merge_protected(old_rows: list[dict], new_rows: list[dict]) -> list[dict]:
+    """Keep guardrail counts (uploaded by CSV) when a sync refreshes spend and outcomes."""
+    keep = {(r["ad_id"], r["market"]): r for r in old_rows if r.get("guardrail_denominator") is not None}
+    out = []
+    for r in new_rows:
+        old = keep.get((r["ad_id"], r["market"]))
+        if old and r.get("guardrail_denominator") is None:
+            r = {**r, "guardrail_numerator": old.get("guardrail_numerator"), "guardrail_denominator": old["guardrail_denominator"]}
+        out.append(r)
+    return out
+
+
+# -- secrets ------------------------------------------------------------------
+def _fernet():
+    key = os.environ.get("SPENDGUARD_SECRET_KEY")
+    if not key:
+        raise ConnectorError("Connectors need SPENDGUARD_SECRET_KEY (a Fernet key) on the API")
+    from cryptography.fernet import Fernet
+    return Fernet(key.encode())
+
+
+def connectors_enabled() -> bool:
+    return bool(os.environ.get("SPENDGUARD_SECRET_KEY"))
+
+
+def seal(creds: dict) -> str:
+    return _fernet().encrypt(json.dumps(creds).encode()).decode()
+
+
+def unseal(token: str) -> dict:
+    return json.loads(_fernet().decrypt(token.encode()))
+
+
+# -- Meta Marketing API -------------------------------------------------------
+def meta_rows(creds: dict, settings: dict, http: HttpFn = _http) -> list[dict]:
+    """Ad-level insights broken down by region and platform.
+
+    creds: access_token. settings: account_id (digits, without act_), outcome_action
+    (an action_type such as offsite_conversion.fb_pixel_purchase), since, until.
+    """
+    acct = str(settings["account_id"]).removeprefix("act_")
+    params = {
+        "level": "ad", "fields": "ad_id,ad_name,spend,impressions,clicks,actions",
+        "breakdowns": "region,publisher_platform", "limit": "500",
+        "time_range": json.dumps({"since": settings["since"], "until": settings["until"]}),
+        "access_token": creds["access_token"],
+    }
+    url = f"https://graph.facebook.com/{META_VERSION}/act_{acct}/insights?{urllib.parse.urlencode(params)}"
+    action = settings.get("outcome_action") or "offsite_conversion.fb_pixel_purchase"
+    rows, pages = [], 0
+    while url and pages < 20:
+        data = http("GET", url, {}, None) or {}
+        for r in data.get("data", []):
+            outcomes = sum(float(a.get("value", 0)) for a in r.get("actions", []) if a.get("action_type") == action)
+            rows.append({
+                "ad_id": f"meta_{r['ad_id']}", "ad_copy": r.get("ad_name", ""), "cta": "", "market": r.get("region") or "All regions",
+                "country": "", "platform": (r.get("publisher_platform") or "facebook").title(), "audience": "", "channel": r.get("publisher_platform", ""),
+                "os": "", "language": "", "spend_usd": float(r.get("spend") or 0), "outcomes": outcomes,
+                "impressions": float(r.get("impressions") or 0), "clicks": float(r.get("clicks") or 0),
+                "max_spend_usd": None, "guardrail_numerator": None, "guardrail_denominator": None,
+                "delivery_date": settings["since"], "reported_on": settings["until"],
+            })
+        url = (data.get("paging") or {}).get("next")
+        pages += 1
+    return rows
+
+
+# -- Google Ads API -----------------------------------------------------------
+def _google_access_token(creds: dict, http: HttpFn) -> str:
+    body = urllib.parse.urlencode({
+        "client_id": creds["client_id"], "client_secret": creds["client_secret"],
+        "refresh_token": creds["refresh_token"], "grant_type": "refresh_token",
+    }).encode()
+    tok = http("POST", "https://oauth2.googleapis.com/token", {"Content-Type": "application/x-www-form-urlencoded"}, body)
+    if not tok or "access_token" not in tok:
+        raise ConnectorError("Google did not return an access token; check the OAuth client and refresh token")
+    return tok["access_token"]
+
+
+def google_ads_rows(creds: dict, settings: dict, http: HttpFn = _http) -> list[dict]:
+    """Ad-level cost and conversions per campaign and network via googleAds:searchStream.
+
+    creds: developer_token, client_id, client_secret, refresh_token, optional login_customer_id.
+    settings: account_id (customer id, digits), since, until.
+    """
+    cid = str(settings["account_id"]).replace("-", "")
+    token = _google_access_token(creds, http)
+    headers = {"Authorization": f"Bearer {token}", "developer-token": creds["developer_token"], "Content-Type": "application/json"}
+    if creds.get("login_customer_id"):
+        headers["login-customer-id"] = str(creds["login_customer_id"]).replace("-", "")
+    query = (
+        "SELECT ad_group_ad.ad.id, ad_group_ad.ad.name, campaign.name, segments.ad_network_type, "
+        "metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions "
+        f"FROM ad_group_ad WHERE segments.date BETWEEN '{settings['since']}' AND '{settings['until']}'"
+    )
+    url = f"https://googleads.googleapis.com/{GOOGLE_ADS_VERSION}/customers/{cid}/googleAds:searchStream"
+    batches = http("POST", url, headers, json.dumps({"query": query}).encode()) or []
+    agg: dict[tuple, dict] = defaultdict(lambda: {"spend": 0.0, "conv": 0.0, "imp": 0.0, "clk": 0.0, "name": ""})
+    for batch in batches if isinstance(batches, list) else [batches]:
+        for r in batch.get("results", []):
+            ad = r.get("adGroupAd", {}).get("ad", {})
+            key = (str(ad.get("id")), r.get("campaign", {}).get("name", "Campaign"), r.get("segments", {}).get("adNetworkType", "SEARCH"))
+            m = r.get("metrics", {})
+            a = agg[key]
+            a["spend"] += int(m.get("costMicros", 0)) / 1e6
+            a["conv"] += float(m.get("conversions", 0))
+            a["imp"] += float(m.get("impressions", 0))
+            a["clk"] += float(m.get("clicks", 0))
+            a["name"] = ad.get("name") or a["name"]
+    return [{
+        "ad_id": f"gads_{ad_id}", "ad_copy": v["name"], "cta": "", "market": campaign, "country": "", "platform": "Google Ads",
+        "audience": "", "channel": network.lower(), "os": "", "language": "", "spend_usd": round(v["spend"], 2),
+        "outcomes": round(v["conv"]), "impressions": v["imp"], "clicks": v["clk"], "max_spend_usd": None,
+        "guardrail_numerator": None, "guardrail_denominator": None, "delivery_date": settings["since"], "reported_on": settings["until"],
+    } for (ad_id, campaign, network), v in sorted(agg.items())]
+
+
+FETCHERS = {"meta": meta_rows, "google_ads": google_ads_rows}
+REQUIRED_CREDS = {"meta": ["access_token"], "google_ads": ["developer_token", "client_id", "client_secret", "refresh_token"]}

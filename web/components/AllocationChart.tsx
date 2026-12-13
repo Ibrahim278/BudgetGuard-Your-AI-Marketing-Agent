@@ -60,7 +60,7 @@ export function AllocationChart({
             </div>
             <div className="text-right font-medium tabular-nums">{money(r.value, 2)}</div>
             {hover === i && r.tip && (
-              <div className="pointer-events-none absolute left-36 top-7 z-10 max-w-sm rounded-md bg-zinc-900 px-2 py-1 text-xs text-white shadow">
+              <div className="pointer-events-none absolute left-36 top-7 z-10 max-w-sm rounded-md bg-[#18181b] px-2 py-1 text-xs text-[#fff] shadow">
                 {r.tip}
               </div>
             )}

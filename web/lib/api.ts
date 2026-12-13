@@ -64,7 +64,7 @@ export type DecisionMetric = {
   scope: { scope_id: string };
   spend_usd: number;
   qualifying_outcomes: number;
-  excluded_because?: string;
+  excluded_because?: string | string[];
   unit_value_usd?: number;
   primary: { name: string; value: number | null; unit: string; status: string };
   secondary: {
@@ -121,6 +121,8 @@ export type PlanResponse = {
   plan: Plan;
   trace: { tool_calls: { tool: string; args: Record<string, unknown>; returned: string[]; note: string }[] };
   evaluation: { verdict: string; checks: Check[] };
+  confidence: Record<string, Confidence>;
+  expected: { expected_outcomes: number; expected_value_usd: number };
 };
 
 export type EvaluationSummary = {
@@ -180,3 +182,94 @@ export function money(x: number | null | undefined, digits = 0) {
 }
 
 export const words = (s: string | null | undefined) => (s ?? "").replace(/_/g, " ");
+
+// ---- product endpoints -------------------------------------------------------
+export type Confidence = { secondary_ci: [number, number] | null; outcomes: number; flags: string[]; level: "high" | "medium" | "low" };
+
+export type PortfolioRow = {
+  campaign_id: string;
+  brand: string;
+  case_id: string;
+  as_of: string;
+  objective: string;
+  secondary_metric: string;
+  secondary_operator: string;
+  secondary_limit_pct: string;
+  budget_usd: number;
+  funded_usd: number;
+  unallocated_usd: number;
+  min_cushion_pts: number | null;
+  pending_results: number;
+  exclusions: Record<string, number>;
+  verdict: string;
+  funded_ads: string[];
+  expected_outcomes: number;
+  expected_value_usd: number;
+};
+
+export type Portfolio = {
+  rule: string;
+  totals: { clients: number; budget_usd: number; funded_usd: number; unallocated_usd: number; pending_results: number; expected_outcomes: number };
+  top_exclusions: [string, number][];
+  closest_to_limit: PortfolioRow[];
+  clients: PortfolioRow[];
+};
+
+export type CurvePoint = { budget_usd: number; funded_usd: number; unallocated_usd: number; expected_outcomes: number; expected_value_usd: number };
+export type Curve = { case_id: string; budget_usd: number; points: CurvePoint[]; saturation_budget_usd: number | null };
+
+export type AbArm = {
+  arm_id: string;
+  ads: string[];
+  spend: number;
+  outcomes: number | null;
+  cpo: number | null;
+  secondary_rate: number | null;
+  meets_limit: boolean | null;
+  pending: string[];
+  ad: Ad | null;
+};
+export type AbTest = {
+  comparison_id: string;
+  campaign_id: string;
+  brand: string;
+  market: string;
+  platform: string;
+  success_event: string;
+  secondary_metric: string;
+  secondary_operator: string;
+  secondary_limit_pct: string;
+  varied: string[];
+  held_fixed: string[];
+  isolated: boolean;
+  randomized: boolean;
+  reported_on: string;
+  arms: AbArm[];
+  winner: string | null;
+  cost_change_pct: number | null;
+};
+
+export type CaseRow = CaseSummary & { brand: string | null; verdict: string | null };
+
+export const usePortfolio = () => useSWR<Portfolio>("/api/py/portfolio", fetcher);
+export const useCases = () => useSWR<CaseRow[]>("/api/py/cases", fetcher);
+export const useAbTests = () => useSWR<AbTest[]>("/api/py/ab-tests", fetcher);
+
+async function postJson<T>(url: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? `${res.status}`);
+  return res.json();
+}
+
+export const postCurve = (body: PlanBody & { points?: number }) => postJson<Curve>("/api/py/curve", body);
+export { postJson };
+
+export type AskResponse = PlanResponse & {
+  ask: {
+    parser: "claude" | "rules";
+    based_on: string;
+    original_question: string;
+    parsed: { campaign_id: string; budget_usd: number | null; secondary_limit_pct: number | null; as_of: string | null; restated_question: string; notes: string };
+  };
+};
+export const postAsk = (body: { question: string; campaign_id?: string }) => postJson<AskResponse>("/api/py/ask", body);

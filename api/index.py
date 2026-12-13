@@ -34,7 +34,14 @@ sys.path.insert(0, str(CODE))
 from agent.enrich import enrich_row  # noqa: E402
 from agent.llm import LLM  # noqa: E402
 from agent.report import build_row, row_to_csv  # noqa: E402
-from agent.tools import DataStore, load_requests  # noqa: E402
+from agent.analysis import analyze_comparison  # noqa: E402
+from agent.tools import DataStore, Tools, Trace, load_requests  # noqa: E402
+
+sys.path.insert(0, str(ROOT))
+from server import ask as asker, insights  # noqa: E402
+from server import uploads as uploader  # noqa: E402
+from server.accounts import make_router  # noqa: E402
+from server.workspaces import make_router as make_workspace_router  # noqa: E402
 
 
 def _load_evaluator():
@@ -47,6 +54,18 @@ def _load_evaluator():
 app = FastAPI(title="SpendGuard API", version="0.1.0", docs_url="/api/py/docs", openapi_url="/api/py/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 router = APIRouter(prefix="/api/py")
+
+# Read-only views of the bundled dataset change only on deploy: let the CDN cache them.
+CACHEABLE = ("/api/py/clients", "/api/py/cases", "/api/py/portfolio", "/api/py/ab-tests", "/api/py/evaluation",
+             "/api/py/submission/", "/api/py/media/", "/api/py/uploads/template")
+
+
+@app.middleware("http")
+async def cache_headers(request, call_next):
+    response = await call_next(request)
+    if request.method == "GET" and response.status_code == 200 and request.url.path.startswith(CACHEABLE):
+        response.headers.setdefault("Cache-Control", "public, max-age=300, s-maxage=86400, stale-while-revalidate=604800")
+    return response
 
 
 # -- shared state (loaded once per warm function) ----------------------------
@@ -202,6 +221,8 @@ def _respond(req: dict, overrides: dict, res: dict) -> dict[str, Any]:
         "ads": {i: _ad_view(s.ads[i]) for i in sorted(ad_ids) if i in s.ads},
         "plan": row,
         "trace": res["trace"],
+        "confidence": insights.annotate_confidence(row),
+        "expected": insights.expected_results(row),
         "evaluation": {"verdict": ev["verdict"],
                        "checks": [{"area": a, "name": n, "ok": ok, "detail": d} for a, n, ok, d in ev["checks"]]},
     }
@@ -290,4 +311,192 @@ def evaluation_summary() -> dict:
     return _evaluation_summary()
 
 
+# -- product endpoints ---------------------------------------------------------
+@lru_cache(maxsize=1)
+def _verdicts() -> dict[str, str]:
+    return {r["case_id"]: r["verdict"] for r in _evaluation_summary()["per_case"]}
+
+
+@router.get("/cases")
+def cases() -> list[dict]:
+    """Every request (scored and sample) with its client and submitted verdict, for search and filters."""
+    s, verdicts = store(), _verdicts()
+    out = []
+    for r in requests_by_id().values():
+        b = s.briefs.get(r["campaign_id"], {})
+        out.append({**_case_summary(r), "brand": b.get("brand"), "verdict": verdicts.get(r["case_id"])})
+    return sorted(out, key=lambda c: int(c["case_id"].split("_")[1]))
+
+
+@lru_cache(maxsize=1)
+def _portfolio() -> dict:
+    s, verdicts = store(), _verdicts()
+    latest: dict[str, dict] = {}
+    for r in requests_by_id().values():
+        if r["split"] != "test":
+            continue
+        cur = latest.get(r["campaign_id"])
+        key = (r["as_of"], int(r["case_id"].split("_")[1]))
+        if cur is None or key > (cur["as_of"], int(cur["case_id"].split("_")[1])):
+            latest[r["campaign_id"]] = r
+    rows = []
+    for cid, req in latest.items():
+        plan_row = build_row(s, req)["row"]
+        rows.append(insights.portfolio_row(s.briefs[cid], req, plan_row, verdicts.get(req["case_id"], "n/a")))
+    rows.sort(key=lambda r: r["brand"].lower())
+    reasons: dict[str, int] = {}
+    for r in rows:
+        for k, v in r["exclusions"].items():
+            reasons[k] = reasons.get(k, 0) + v
+    tight = [r for r in rows if r["min_cushion_pts"] is not None]
+    return {
+        "rule": "Each client is represented by its most recent scored budget request.",
+        "totals": {"clients": len(rows), "budget_usd": round(sum(r["budget_usd"] for r in rows), 2),
+                   "funded_usd": round(sum(r["funded_usd"] for r in rows), 2),
+                   "unallocated_usd": round(sum(r["unallocated_usd"] for r in rows), 2),
+                   "pending_results": sum(r["pending_results"] for r in rows),
+                   "expected_outcomes": round(sum(r["expected_outcomes"] for r in rows), 1)},
+        "top_exclusions": sorted(reasons.items(), key=lambda kv: -kv[1])[:8],
+        "closest_to_limit": sorted(tight, key=lambda r: r["min_cushion_pts"])[:5],
+        "clients": rows,
+    }
+
+
+@router.get("/portfolio")
+def portfolio() -> dict:
+    """Budget review across all clients."""
+    return _portfolio()
+
+
+class CurveRequest(PlanRequest):
+    points: int = Field(24, ge=4, le=60)
+
+
+@router.post("/curve")
+def curve(body: CurveRequest) -> dict:
+    """Budget sensitivity: re-plan over a sweep of budgets with the other overrides held."""
+    req, _ = _apply(body)
+
+    def plan_at(b: float) -> dict:
+        return build_row(store(), {**req, "budget_usd": f"{b:g}"})["row"]
+
+    pts = insights.budget_curve(plan_at, float(req["budget_usd"] or 0), body.points)
+    return {"case_id": req["case_id"], "budget_usd": float(req["budget_usd"] or 0), "points": pts,
+            "saturation_budget_usd": insights.saturation_point(pts)}
+
+
+@lru_cache(maxsize=1)
+def _ab_index() -> dict[str, dict]:
+    """Every completed A/B test, analyzed with the event and metric of a request that covers it."""
+    s = store()
+    req_by_scope: dict[str, dict] = {}
+    for r in requests_by_id().values():
+        for sc in s.scopes_by_case.get(r["case_id"], []):
+            req_by_scope.setdefault(sc["scope_id"], r)
+    out = {}
+    for comp_id, rows in sorted(s.ab_by_comparison.items()):
+        dl = [s.deliveries.get(r["delivery_id"]) for r in rows]
+        req = next((req_by_scope.get(d["scope_id"]) for d in dl if d and d["scope_id"] in req_by_scope), None)
+        if not req:
+            continue
+        t = Tools(s, Trace(comp_id), "9999-12-31")
+        try:
+            a = analyze_comparison(t, {"comparison_id": comp_id, "rows": rows}, req)
+        except Exception:  # pragma: no cover - malformed test rows are skipped
+            continue
+        first = dl[0] or {}
+        scope = s.scopes.get(first.get("scope_id"), {})
+        arms = []
+        for ar in a["arms"]:
+            ad = s.ads.get(ar["ads"][0]) if ar["ads"] else None
+            arms.append({**{k: ar[k] for k in ["arm_id", "ads", "spend", "outcomes", "cpo", "secondary_rate", "meets_limit", "pending"]},
+                         "ad": _ad_view(ad) if ad else None})
+        best = min((x for x in arms if x["cpo"] and x["meets_limit"]), key=lambda x: x["cpo"], default=None)
+        lift = None
+        if len(arms) == 2 and arms[0]["cpo"] and arms[1]["cpo"]:
+            lift = round(100 * (arms[0]["cpo"] - arms[1]["cpo"]) / arms[0]["cpo"], 1)
+        out[comp_id] = {
+            "comparison_id": comp_id, "campaign_id": req["campaign_id"], "brand": s.briefs.get(req["campaign_id"], {}).get("brand"),
+            "market": scope.get("region") or scope.get("country"), "platform": scope.get("platform"),
+            "success_event": req["success_event"], "secondary_metric": req["secondary_metric"],
+            "secondary_operator": req["secondary_operator"], "secondary_limit_pct": req["secondary_limit_pct"],
+            "varied": a["varied"], "held_fixed": a["held_fixed"], "isolated": a["isolated"], "randomized": a["randomized"],
+            "reported_on": a["reported_on"], "arms": arms, "winner": best["arm_id"] if best else None,
+            "cost_change_pct": lift,
+        }
+    return out
+
+
+class AskRequest(BaseModel):
+    question: str = Field(..., min_length=8, max_length=2000)
+    campaign_id: str | None = None
+
+
+@router.post("/ask")
+def ask(body: AskRequest) -> dict[str, Any]:
+    """Plan a question typed in plain English. Claude reads it when enabled; rules otherwise."""
+    s = store()
+    parsed, parser = None, "rules"
+    llm = web_llm()
+    if llm.enabled and _take_llm_slot():
+        parsed = asker.parse_with_claude(llm, body.question, s.briefs)
+        parser = "claude" if parsed else "rules"
+    if parsed is None:
+        parsed = asker.parse_rules(body.question, s.briefs)
+    if body.campaign_id:
+        parsed["campaign_id"] = body.campaign_id
+    if not parsed.get("campaign_id") or parsed["campaign_id"] not in s.briefs:
+        raise HTTPException(422, "Name a client in the question (for example Nike or Starbucks), or pick one.")
+    base = asker.base_request(parsed["campaign_id"], list(requests_by_id().values()))
+    if not base:
+        raise HTTPException(422, "No approved markets on file for that client yet.")
+    req = {**base, "question": parsed.get("restated_question") or body.question}
+    overrides: dict[str, Any] = {}
+    if parsed.get("budget_usd") is not None:
+        req["budget_usd"] = f"{float(parsed['budget_usd']):g}"
+        overrides["budget_usd"] = float(parsed["budget_usd"])
+    if parsed.get("secondary_limit_pct") is not None and req.get("secondary_metric"):
+        req["secondary_limit_pct"] = f"{float(parsed['secondary_limit_pct']):g}"
+        overrides["secondary_limit_pct"] = float(parsed["secondary_limit_pct"])
+    if parsed.get("as_of"):
+        req["as_of"] = parsed["as_of"]
+        overrides["as_of"] = parsed["as_of"]
+    out = _respond(req, overrides, build_row(s, req))
+    out["ask"] = {"parser": parser, "parsed": parsed, "based_on": base["case_id"], "original_question": body.question}
+    return out
+
+
+@router.get("/ab-tests")
+def ab_tests() -> list[dict]:
+    return list(_ab_index().values())
+
+
+def _plan_dict(body: dict, _unused: dict | None = None) -> dict:
+    return plan(PlanRequest(**body))
+
+
+def _plan_upload(brief: dict, rows: list[dict], overrides: dict) -> dict:
+    """Run the unchanged planner on uploaded data materialized as a dataset."""
+    up_dir = uploader.dataset_for(brief, rows)
+    up_store = DataStore(up_dir)
+    req = uploader.request_for(brief, overrides.get("budget_usd"), overrides.get("secondary_limit_pct"), overrides.get("as_of"))
+    res = build_row(up_store, req)
+    row = res["row"]
+    scope_ids = {m["scope"]["scope_id"] for m in row["decision_metrics_json"]} | {a["scope"]["scope_id"] for a in row["allocations_json"]}
+    return {"request": req, "overrides": overrides, "client": {"brand": brief["brand"], "campaign_id": req["campaign_id"]},
+            "scopes": {i: up_store.scopes[i] for i in scope_ids if i in up_store.scopes},
+            "ads": {a["ad_variant_id"]: _ad_view(up_store.ads[a["ad_variant_id"]]) for a in row["decision_metrics_json"] if a["ad_variant_id"] in up_store.ads},
+            "plan": row, "trace": res["trace"], "confidence": insights.annotate_confidence(row),
+            "expected": insights.expected_results(row),
+            "evaluation": _evaluate_on(up_dir, req, row, res["trace"])}
+
+
+def _evaluate_on(data_dir: Path, req: dict, row: dict, trace: dict) -> dict:
+    mod, _ = evaluator()
+    ev = mod.evaluate_case(mod.Raw(data_dir), req, row_to_csv(row), trace, {req["case_id"]})
+    return {"verdict": ev["verdict"], "checks": [{"area": a, "name": n, "ok": ok, "detail": d} for a, n, ok, d in ev["checks"]]}
+
+
 app.include_router(router)
+app.include_router(make_router(_plan_dict, _portfolio, _plan_upload))
+app.include_router(make_workspace_router())

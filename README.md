@@ -4,6 +4,9 @@ What started as a Hackathon Prototype for the HackerRank Orchestrate has been bu
 BudgetGuard is now a full web product that decides where a marketing team's next dollar should go, shows the evidence
 behind every amount, and checks each plan with an independent evaluator before anyone acts on it.
 
+**Live app: [budgetguard-ai.vercel.app](https://budgetguard-ai.vercel.app)**. Browse the 30 demo clients without an account, or sign in
+with Google or GitHub to save your own.
+
 [![CI](https://github.com/Ibrahim278/Spendgaurd-Your-AI-Marketing-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Ibrahim278/Spendgaurd-Your-AI-Marketing-Agent/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
@@ -19,6 +22,7 @@ behind every amount, and checks each plan with an independent evaluator before a
 - [The problem](#the-problem)
 - [What BudgetGuard does](#what-budgetguard-does)
 - [Features](#features)
+- [Try it in two minutes](#try-it-in-two-minutes)
 - [Trust: how plans are checked](#trust-how-plans-are-checked)
 - [Architecture](#architecture)
 - [How the planner decides](#how-the-planner-decides)
@@ -38,6 +42,7 @@ behind every amount, and checks each plan with an independent evaluator before a
 | **Hackathon prototype** | A deterministic Python agent that plans 500 budget requests from SQLite evidence, an evaluator that re-checks every plan from the raw data, and an optional Claude layer that rewrites explanations under a numbers lock. |
 | **Web app** | A Next.js frontend over a FastAPI backend: dashboard, plan view, live what-if planning, budget curves, scenario comparison, plain-English questions, exports. |
 | **Product backend** | Supabase sign-in and Postgres, team workspaces with invites, approvals and comments, your own client data by CSV or from Meta and Google Ads, alerts to Slack on a daily cron. |
+| **Live product** | Renamed BudgetGuard and deployed on Vercel and Supabase, with Google and GitHub sign-in, a privacy policy and terms. |
 | **Evidence and trust** | Limits on spending against thin evidence, cautious ranking, an evaluator risk check of its own, a guardrail freshness check, and a replay harness that scores past plans against what settled later. |
 
 The original submission files and the 37/37 sample match are kept reproducible, and CI fails if that match is ever lost.
@@ -91,7 +96,9 @@ can rewrite explanations, read plain-English questions and draft creative copy, 
 - Search and filters over all 537 requests, an A/B test gallery, dark mode, a mobile layout and a "How it works" page.
 
 ### Teams and accounts
-- **Sign-in with Supabase** (email link, Google or GitHub).
+- **Sign-in with Supabase** (Google, GitHub or an email link). The page shows only the providers that are switched on, and
+  sign-in asks for an email address and basic profile, nothing else. See the [privacy policy](https://budgetguard-ai.vercel.app/privacy)
+  and [terms](https://budgetguard-ai.vercel.app/terms).
 - **Team workspaces**: a personal workspace for everyone, agency workspaces with one-time invite links (optionally locked
   to an email) and owner, admin and member roles. Everything below is shared inside a workspace.
 - **Approvals and comments** on any plan, with a snapshot of exactly what was approved, and a decision history.
@@ -107,6 +114,22 @@ can rewrite explanations, read plain-English questions and draft creative copy, 
   counts you uploaded together with their original date. A **simulated feed** demos the flow without an ad account.
 - **Alerts** on guardrail cushion, held-back money, pending results, and **new results that change an approved plan**,
   checked daily by a Vercel cron and posted to Slack.
+
+## Try it in two minutes
+
+Open [Upload](https://budgetguard-ai.vercel.app/upload), set the budget to `2000`, leave the other settings alone and paste this
+made-up data for a retailer selling earbuds:
+
+```csv
+ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,max_spend_usd,delivery_date,delivery_end_date,reported_on
+gift,California,facebook,1200,80,4,80,900,2026-11-02,2026-11-15,2026-12-05
+gift,Texas,facebook,900,50,3,50,700,2026-11-02,2026-11-15,2026-12-05
+deal,California,instagram,1000,90,14,90,900,2026-11-02,2026-11-15,2026-12-05
+tradein,New York,google,800,40,2,40,600,2026-11-02,2026-11-15,2026-12-05
+```
+
+**Plan it** funds `gift` in California ($900) and Texas ($700), then `tradein` in New York ($400). The `deal` ad has the cheapest
+orders, about $11 each, and gets nothing: 15.6% of its orders came back, over the 8% limit.
 
 ## Trust: how plans are checked
 
@@ -247,7 +270,8 @@ More detail: [`code/README.md`](code/README.md).
 │   └── main.py                   batch runner -> output.csv
 ├── web/                          Next.js frontend
 │   ├── app/                      dashboard, requests, review, cases, clients, ask, compare, tests,
-│   │                             upload, uploads, account, join, evaluation, about
+│   │                             upload, uploads, account, join, evaluation, about,
+│   │                             privacy, terms
 │   ├── components/               charts, what-if, plan details, evidence table, team, exports
 │   ├── lib/                      typed API client, auth context
 │   └── e2e/                      Playwright tests
@@ -309,22 +333,41 @@ Generate a Fernet key with
 
 ## Deployment
 
-BudgetGuard deploys to [Vercel](https://vercel.com) as two projects from this repository.
+BudgetGuard runs on [Vercel](https://vercel.com) as two projects from this repository, with [Supabase](https://supabase.com) for
+sign-in and storage.
 
-1. **API**: import the repo with *Root Directory* at the repo root and the preset *Other*. [`vercel.json`](vercel.json)
-   routes requests to `api/index.py`, bundles the agent, dataset and `server/`, and schedules the daily alert cron.
-   Check `https://<api>.vercel.app/api/py/health`.
-2. **Web**: import the repo again with *Root Directory* `web` and set `SPENDGUARD_API_URL=https://<api>.vercel.app`.
-   The rewrite is fixed at build time, so redeploy the web project if the API URL changes.
+**1. Supabase.** Create a project. From *Connect*, copy the **Transaction pooler** address (port 6543); from *API Keys*, the
+publishable key. The browser never reads tables directly, so the Data API can stay off.
 
-**Supabase:**
+**2. API on Vercel.** Import the repo with *Root Directory* at the repo root and the preset **Other** (the FastAPI preset sends every
+request to the wrong path). Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `DATABASE_URL` and `CRON_SECRET`.
+[`vercel.json`](vercel.json) handles routing, bundled files and the daily alert cron.
 
-1. Create a project at [supabase.com](https://supabase.com).
-2. In *Project Settings → API*, copy the project URL and publishable key into the variables above.
-3. In *Connect*, copy the **Transaction pooler** connection string into `DATABASE_URL`. Tables are created on first use.
-4. In *Authentication → URL Configuration*, add your web URL and `http://localhost:3000` as redirect URLs. Enable the
-   Google or GitHub provider under *Sign In / Providers*; the sign-in page shows a button for each one that is on.
-   Connect your own SMTP server under *Emails* so sign-in links reach people outside your Supabase organization.
+**3. Website on Vercel.** Import the repo again with *Root Directory* `web` and the preset **Next.js**. Set
+`SPENDGUARD_API_URL=https://<api>.vercel.app`, `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. These are fixed
+at build time, so redeploy after changing one.
+
+**4. Sign-in.** In Supabase, under *Authentication*:
+
+- *URL Configuration*: set the Site URL to `https://<web>.vercel.app` and add `https://<web>.vercel.app/**` to the redirect URLs.
+- *Sign In / Providers*: switch on Google or GitHub with your own OAuth client. Its redirect URI is the **Supabase** address,
+  `https://<project>.supabase.co/auth/v1/callback`.
+- *Emails*: connect your own SMTP server before relying on email links. Supabase's built-in email only reaches your own team.
+
+**5. Check it.** `https://<api>.vercel.app/api/py/features` should report `"auth_provider":"supabase"` and `"database":"postgres"`.
+That shows the settings are present, not that the password works: sign in and save something to be sure. Tables are created on
+first use.
+
+| If you see | Check |
+| --- | --- |
+| `{"detail":"Not Found"}` at the API's main address | Nothing is wrong; the API has no home page. Try `/api/py/health` |
+| `"database":"sqlite"` | `DATABASE_URL` is missing, doesn't start with `postgresql://`, or the API needs a redeploy |
+| `failed to resolve host` in the API logs | Brackets or symbols in the database password. Use letters and numbers, or URL-encode it |
+| `provider is not enabled` | Switch the provider on in Supabase |
+| `redirect_uri is not associated` | The OAuth client needs the Supabase callback address above |
+| Sign-in lands on `localhost` | The Site URL and redirect URLs in Supabase |
+
+Keep passwords, client secrets and `DATABASE_URL` out of the repository, chats and screenshots. If one leaks, replace it.
 
 ## API reference
 
@@ -365,6 +408,8 @@ Playwright tests.
   client's returns really take.
 - **Ranking check and the submission report.** The check runs in the web app and with `--risk`. The stored
   `evaluation.md` predates it and is left as submitted.
+- **Postgres isn't covered by automated tests.** Tests run on SQLite; the live site is what exercises Supabase Postgres.
+- **Email links need your own SMTP server** to reach people outside your Supabase organization.
 - **Connectors untested on live accounts.** Meta and Google Ads calls are tested against recorded responses only.
 - **Decision support, not autopilot.** Plans are drafts for a person to approve; BudgetGuard never moves money itself.
 - **Synthetic data.** The performance figures in `dataset/` are synthetic.

@@ -8,6 +8,21 @@ const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 export const supabase: SupabaseClient | null = URL_ && KEY ? createClient(URL_, KEY) : null;
 
+export type Provider = "google" | "github";
+/** Which OAuth buttons to show: the providers switched on in Supabase, so a button never leads to an error page. */
+export function useProviders(): Provider[] {
+  const { data } = useSWR<{ external?: Partial<Record<Provider, boolean>> }>(
+    URL_ && KEY ? `${URL_}/auth/v1/settings` : null,
+    async (u: string) => {
+      const r = await fetch(u, { headers: { apikey: KEY! } });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+    { revalidateOnFocus: false },
+  );
+  return (["google", "github"] as const).filter((p) => data?.external?.[p]);
+}
+
 export type Features = { accounts: boolean; auth_provider: "supabase" | "dev" | null; connectors: boolean; database: string };
 type User = { id: string; email: string | null };
 
@@ -16,7 +31,7 @@ type AuthCtx = {
   ready: boolean;
   features?: Features;
   signInWithEmail: (email: string) => Promise<string>;
-  signInWithGitHub: () => Promise<void>;
+  signInWith: (provider: Provider) => Promise<void>;
   signOut: () => Promise<void>;
   /** Workspace the app acts in (null = the user's default, their personal workspace). */
   workspace: string | null;
@@ -103,9 +118,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         throw new Error("Sign-in is not configured on this deployment.");
       },
-      signInWithGitHub: async () => {
-        if (!supabase) throw new Error("GitHub sign-in needs Supabase.");
-        const { error } = await supabase.auth.signInWithOAuth({ provider: "github", options: { redirectTo: `${location.origin}/account` } });
+      signInWith: async (provider) => {
+        if (!supabase) throw new Error("Sign-in is not configured on this deployment.");
+        const { error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo: `${location.origin}/account` } });
         if (error) throw error;
       },
       signOut: async () => {

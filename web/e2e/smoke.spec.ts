@@ -17,6 +17,20 @@ test("what-if re-plans and updates the URL", async ({ page }) => {
   await expect(page.getByText("$300", { exact: true })).toBeVisible();
 });
 
+test("the budget request page fits laptop and phone screens", async ({ page }) => {
+  for (const width of [1024, 1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/cases/case_37");
+    await expect(page.getByText("Evidence behind each funded amount")).toBeVisible();
+    const over = await page.evaluate(() => {
+      const main = document.querySelector("main")!;
+      const edge = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight);
+      return Math.max(...[...main.querySelectorAll("section, .card")].map((e) => e.getBoundingClientRect().right)) - edge;
+    });
+    expect(over, `overflow at ${width}px`).toBeLessThanOrEqual(1);
+  }
+});
+
 test("dashboard, compare, tests and requests render", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page.getByText("Budget review")).toBeVisible();

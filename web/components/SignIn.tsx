@@ -3,7 +3,9 @@ import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 
 const noop = () => () => {};
-import { useAuth } from "@/lib/auth";
+import { useAuth, useProviders, type Provider } from "@/lib/auth";
+
+const PROVIDER_NAMES: Record<Provider, string> = { google: "Google", github: "GitHub" };
 
 export function AccountButton() {
   const { user, ready } = useAuth();
@@ -18,7 +20,8 @@ export function AccountButton() {
 }
 
 export function SignInCard({ why }: { why?: string }) {
-  const { features, signInWithEmail, signInWithGitHub } = useAuth();
+  const { features, signInWithEmail, signInWith } = useAuth();
+  const providers = useProviders();
   const [email, setEmail] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -47,11 +50,11 @@ export function SignInCard({ why }: { why?: string }) {
         <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@agency.com" className="flex-1 rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm" />
         <button className="rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-[#fff]">Email me a link</button>
       </form>
-      {features?.auth_provider === "supabase" && (
-        <button onClick={() => signInWithGitHub().catch((x) => setErr(String(x.message)))} className="w-full rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-50">
-          Continue with GitHub
+      {features?.auth_provider === "supabase" && providers.map((p) => (
+        <button key={p} onClick={() => signInWith(p).catch((x) => setErr(String(x.message)))} className="w-full rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-50">
+          Continue with {PROVIDER_NAMES[p]}
         </button>
-      )}
+      ))}
       {features?.auth_provider === "dev" && <p className="text-xs text-amber-700">Local development mode: any email signs you in, no link is sent.</p>}
       {msg && <p className="text-sm text-green-700">{msg}</p>}
       {err && <p className="text-sm text-red-700">{err}</p>}

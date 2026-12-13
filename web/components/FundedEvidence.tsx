@@ -41,7 +41,7 @@ export function FundedEvidence({ data }: { data: PlanResponse }) {
                 <td className="py-1.5"><span className="font-mono">{a.ad_variant_id}</span> · {market}</td>
                 <td className="text-right font-medium">{money(a.allocation_usd, 2)}</td>
                 <td className={`text-right ${e && (e.settled_outcomes ?? 0) < 30 ? "text-amber-700" : ""}`}>{e?.settled_outcomes ?? "pending"}</td>
-                <td>{e ? `${d(e.deliveries_from)} – ${d(e.deliveries_to)}` : "—"}</td>
+                <td>{e ? (e.deliveries_from === e.deliveries_to ? d(e.deliveries_from) : `${d(e.deliveries_from)} – ${d(e.deliveries_to)}`) : "—"}</td>
                 <td>{d(e?.outcomes_reported_on ?? null)}</td>
                 <td className={e && !e.fresh ? "font-medium text-red-700" : ""}>
                   {d(e?.guardrail_reported_on ?? null)}

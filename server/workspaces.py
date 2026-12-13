@@ -15,6 +15,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from . import db
 from .auth import current_user
@@ -37,11 +38,17 @@ def memberships(user_id: str) -> list[dict]:
 
 
 def _personal(user: dict) -> dict:
+    """Make the first workspace. A page sends several requests at once, so the ids come from the user id:
+    whichever request is second hits the primary key and uses the workspace the first one made."""
     name = f"{(user.get('email') or 'My').split('@')[0]}'s workspace"
-    ws = db.add("workspaces", user, name=name, personal="y")
-    db.patch("workspaces", ws["id"], workspace_id=ws["id"])
-    db.add("members", {**user, "workspace_id": ws["id"]}, role="owner")
-    return {"id": ws["id"], "name": name, "role": "owner", "personal": True}
+    ws_id, member_id = (_sha(f"{kind}:{user['id']}")[:32] for kind in ("personal", "personal-owner"))
+    owner = {**user, "workspace_id": ws_id}
+    for table, values in (("workspaces", {"id": ws_id, "name": name, "personal": "y"}), ("members", {"id": member_id, "role": "owner"})):
+        try:
+            db.add(table, owner, **values)
+        except IntegrityError:
+            pass
+    return {"id": ws_id, "name": name, "role": "owner", "personal": True}
 
 
 def current_member(user: dict = Depends(current_user), x_workspace: str | None = Header(None)) -> dict:

@@ -20,6 +20,7 @@ from typing import Any, Callable
 
 META_VERSION = os.environ.get("META_GRAPH_VERSION", "v24.0")
 GOOGLE_ADS_VERSION = os.environ.get("GOOGLE_ADS_API_VERSION", "v26")
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 SETTLE_DAYS = int(os.environ.get("SPENDGUARD_SETTLE_DAYS", "3"))
 
@@ -118,12 +119,46 @@ def meta_rows(creds: dict, settings: dict, http: HttpFn = _http) -> list[dict]:
 
 
 # -- Google Ads API -----------------------------------------------------------
+def _b64(b: bytes) -> str:
+    import base64
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def _google_service_account_token(key: dict, http: HttpFn) -> str:
+    """Service account JSON key -> access token (JWT bearer grant). The account must be added as a user
+    on the Google Ads account. Always Google's own token endpoint, never the token_uri inside the key."""
+    import time
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+    iat = int(time.time())
+    head = _b64(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
+    claims = _b64(json.dumps({"iss": key["client_email"], "scope": "https://www.googleapis.com/auth/adwords",
+                              "aud": GOOGLE_TOKEN_URL, "iat": iat, "exp": iat + 3600}).encode())
+    try:
+        priv = serialization.load_pem_private_key(key["private_key"].encode(), password=None)
+        sig = priv.sign(f"{head}.{claims}".encode(), padding.PKCS1v15(), hashes.SHA256())  # type: ignore[union-attr,call-arg]
+    except (ValueError, TypeError, AttributeError, KeyError):
+        raise ConnectorError("The private key in the service account JSON can't be read") from None
+    body = urllib.parse.urlencode({"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                                   "assertion": f"{head}.{claims}.{_b64(sig)}"}).encode()
+    tok = http("POST", GOOGLE_TOKEN_URL, {"Content-Type": "application/x-www-form-urlencoded"}, body)
+    if not tok or "access_token" not in tok:
+        raise ConnectorError("Google did not return an access token for the service account")
+    return tok["access_token"]
+
+
 def _google_access_token(creds: dict, http: HttpFn) -> str:
+    if creds.get("service_account_json"):
+        try:
+            key = json.loads(creds["service_account_json"])
+        except (TypeError, ValueError):
+            raise ConnectorError("The service account key is not valid JSON") from None
+        return _google_service_account_token(key, http)
     body = urllib.parse.urlencode({
         "client_id": creds["client_id"], "client_secret": creds["client_secret"],
         "refresh_token": creds["refresh_token"], "grant_type": "refresh_token",
     }).encode()
-    tok = http("POST", "https://oauth2.googleapis.com/token", {"Content-Type": "application/x-www-form-urlencoded"}, body)
+    tok = http("POST", GOOGLE_TOKEN_URL, {"Content-Type": "application/x-www-form-urlencoded"}, body)
     if not tok or "access_token" not in tok:
         raise ConnectorError("Google did not return an access token; check the OAuth client and refresh token")
     return tok["access_token"]
@@ -132,12 +167,16 @@ def _google_access_token(creds: dict, http: HttpFn) -> str:
 def google_ads_rows(creds: dict, settings: dict, http: HttpFn = _http) -> list[dict]:
     """Ad-level cost and conversions per campaign and network via googleAds:searchStream.
 
-    creds: developer_token, client_id, client_secret, refresh_token, optional login_customer_id.
+    creds: either service_account_json, or client_id + client_secret + refresh_token (OAuth); optional
+    login_customer_id. Google retired developer tokens in September 2026 (the API ignores them), so one
+    is sent only if given, for older API versions.
     settings: account_id (customer id, digits), since, until.
     """
     cid = str(settings["account_id"]).replace("-", "")
     token = _google_access_token(creds, http)
-    headers = {"Authorization": f"Bearer {token}", "developer-token": creds["developer_token"], "Content-Type": "application/json"}
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    if creds.get("developer_token"):
+        headers["developer-token"] = creds["developer_token"]
     if creds.get("login_customer_id"):
         headers["login-customer-id"] = str(creds["login_customer_id"]).replace("-", "")
     query = (
@@ -167,5 +206,38 @@ def google_ads_rows(creds: dict, settings: dict, http: HttpFn = _http) -> list[d
     } for (ad_id, campaign, network), v in sorted(agg.items())]
 
 
-FETCHERS = {"meta": meta_rows, "google_ads": google_ads_rows}
-REQUIRED_CREDS = {"meta": ["access_token"], "google_ads": ["developer_token", "client_id", "client_secret", "refresh_token"]}
+# -- Simulated feed -------------------------------------------------------------
+def simulated_rows(creds: dict, settings: dict, http: HttpFn = _http) -> list[dict]:
+    """Made-up results for demoing connections without an ad account. They drift a little with the
+    end date, so a later sync can move the plan and fire a plan-change alert."""
+    end = date.fromisoformat(settings["until"])
+    out = []
+    for i, (ad, copy, market, platform, rate) in enumerate([
+            ("sim_video", "Simulated video: the new trainer in motion", "California", "Instagram", .065),
+            ("sim_video", "Simulated video: the new trainer in motion", "New York", "Instagram", .05),
+            ("sim_carousel", "Simulated carousel: four colourways", "California", "Facebook", .045),
+            ("sim_still", "Simulated still: product on white", "California", "Facebook", .03)]):
+        wobble = 1 + ((end.toordinal() * (i + 3)) % 11 - 5) / 50
+        clicks = int((900 - 120 * i) * wobble)
+        spend = round(clicks * 0.9, 2)
+        outcomes = int(clicks * rate)
+        # a real account's guardrail counts (returns etc.) come from a CSV; the demo makes some up
+        out.append({"ad_id": ad, "ad_copy": copy, "cta": "Shop Now", "market": market, "country": "US", "platform": platform,
+                    "audience": "Simulated audience", "channel": platform.lower(), "os": "", "language": "en-US",
+                    "spend_usd": spend, "outcomes": outcomes, "impressions": clicks * 38, "clicks": clicks,
+                    "max_spend_usd": None, "guardrail_numerator": round(outcomes * (.03 + .015 * i)), "guardrail_denominator": outcomes,
+                    "delivery_date": settings["since"], "reported_on": settings["until"]})
+    return out
+
+
+FETCHERS = {"meta": meta_rows, "google_ads": google_ads_rows, "simulated": simulated_rows}
+REQUIRED_CREDS = {"meta": ["access_token"], "google_ads": [], "simulated": []}
+
+
+def missing_credentials(platform: str, creds: dict) -> list[str]:
+    missing = [k for k in REQUIRED_CREDS[platform] if not creds.get(k)]
+    if platform == "google_ads" and not creds.get("service_account_json"):
+        missing += [k for k in ("client_id", "client_secret", "refresh_token") if not creds.get(k)]
+        if missing:
+            missing = ["service_account_json, or " + " + ".join(missing)]
+    return missing

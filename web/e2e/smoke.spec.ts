@@ -85,3 +85,11 @@ test("team workspace: invite a teammate who joins and sees the review queue", as
   await expect(mate.getByRole("heading", { name: "Review queue" })).toBeVisible();
   await expect(mate.getByText("Awaiting a decision").first()).toBeVisible();
 });
+
+test("download a client PDF and a CSV of a plan", async ({ page }) => {
+  await page.goto("/cases/case_41");
+  const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PDF" }).click()]);
+  expect(pdf.suggestedFilename()).toBe("Cadbury-case_41-plan.pdf");
+  const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export CSV" }).click()]);
+  expect(csv.suggestedFilename()).toBe("Cadbury-case_41-plan.csv");
+});

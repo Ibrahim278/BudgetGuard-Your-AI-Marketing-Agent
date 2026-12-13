@@ -11,6 +11,7 @@ import { Loading, Section } from "@/components/ui";
 type Review = { id: string; case_id: string; status: string; comment: string | null; created_at: string; snapshot: { budget_usd: string; unallocated_usd: number } };
 type Upload = { id: string; name: string; source: string; created_at: string; row_count: number; brief: { brand: string; budget_usd: number } };
 type Alert = { id: string; campaign_id: string; kind: string; threshold: number | null; webhook_url: string | null; firing: boolean; message: string; label: string };
+type Platform = "meta" | "google_ads" | "simulated";
 type Conn = { id: string; platform: string; account_id: string; created_at: string; last_sync_at: string | null };
 
 const TABS = ["History", "Datasets", "Alerts", "Connections", "Team"] as const;
@@ -146,7 +147,8 @@ function Alerts() {
 function Connections() {
   const { authFetch, features } = useAuth();
   const { data, mutate } = useAuthed<Conn[]>("/api/py/connections");
-  const [platform, setPlatform] = useState<"meta" | "google_ads">("meta");
+  const [platform, setPlatform] = useState<Platform>(features && !features.connectors ? "simulated" : "meta");
+  const [googleAuth, setGoogleAuth] = useState<"service_account" | "oauth">("service_account");
   const [account, setAccount] = useState("");
   const [creds, setCreds] = useState<Record<string, string>>({});
   const { data: uploads } = useAuthed<Upload[]>("/api/py/uploads");
@@ -154,8 +156,15 @@ function Connections() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const inp = "w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm";
-  const fields = platform === "meta" ? [["access_token", "Access token (ads_read)"]] : [["developer_token", "Developer token"], ["client_id", "OAuth client ID"], ["client_secret", "OAuth client secret"], ["refresh_token", "Refresh token"], ["login_customer_id", "Manager account ID (optional)"]];
-  if (features && !features.connectors) return <p className="text-sm text-zinc-600">Connectors need SPENDGUARD_SECRET_KEY on the API so credentials can be stored encrypted.</p>;
+  const realOk = !features || features.connectors;
+  const fields =
+    platform === "meta"
+      ? [["access_token", "Access token (ads_read)"]]
+      : platform === "google_ads"
+        ? googleAuth === "oauth"
+          ? [["client_id", "OAuth client ID"], ["client_secret", "OAuth client secret"], ["refresh_token", "Refresh token"], ["login_customer_id", "Manager account ID (optional)"]]
+          : [["login_customer_id", "Manager account ID (optional)"]]
+        : [];
   return (
     <div className="space-y-5">
       <form
@@ -173,15 +182,26 @@ function Connections() {
           }
         }}
       >
-        <select className={inp} value={platform} onChange={(e) => setPlatform(e.target.value as "meta" | "google_ads")}>
-          <option value="meta">Meta (Facebook and Instagram)</option>
-          <option value="google_ads">Google Ads</option>
+        <select className={inp} value={platform} onChange={(e) => setPlatform(e.target.value as Platform)}>
+          <option value="meta" disabled={!realOk}>Meta (Facebook and Instagram)</option>
+          <option value="google_ads" disabled={!realOk}>Google Ads</option>
+          <option value="simulated">Simulated feed (demo, no ad account)</option>
         </select>
-        <input required className={inp} placeholder={platform === "meta" ? "Ad account ID (act_…)" : "Customer ID (123-456-7890)"} value={account} onChange={(e) => setAccount(e.target.value)} />
+        <input required className={inp} placeholder={platform === "meta" ? "Ad account ID (act_…)" : platform === "google_ads" ? "Customer ID (123-456-7890)" : "Any name, e.g. demo-shop"} value={account} onChange={(e) => setAccount(e.target.value)} />
+        {platform === "google_ads" && (
+          <select className={inp} value={googleAuth} onChange={(e) => { setGoogleAuth(e.target.value as "service_account" | "oauth"); setCreds({}); }}>
+            <option value="service_account">Sign in with a service account key</option>
+            <option value="oauth">Sign in with an OAuth refresh token</option>
+          </select>
+        )}
+        {platform === "google_ads" && googleAuth === "service_account" && (
+          <textarea rows={3} autoComplete="off" className={`${inp} font-mono text-xs sm:col-span-2`} placeholder="Paste the service account JSON key (add its email as a user on the Google Ads account)" value={creds.service_account_json ?? ""} onChange={(e) => setCreds({ ...creds, service_account_json: e.target.value })} />
+        )}
         {fields.map(([k, label]) => (
           <input key={k} type="password" autoComplete="off" className={inp} placeholder={label} value={creds[k] ?? ""} onChange={(e) => setCreds({ ...creds, [k]: e.target.value })} />
         ))}
         <button className="rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-[#fff] sm:col-span-2">Connect account</button>
+        {!realOk && <p className="text-xs text-amber-700 sm:col-span-2">Meta and Google Ads need SPENDGUARD_SECRET_KEY on the API so credentials can be stored encrypted. The simulated feed works without it.</p>}
         <p className="text-xs text-zinc-500 sm:col-span-2">Credentials are encrypted before they are stored and are never sent back to the browser. Guardrail metrics such as returns usually live outside ad platforms; add them with a CSV upload.</p>
       </form>
       {err && <p className="text-sm text-red-700">{err}</p>}
@@ -189,7 +209,7 @@ function Connections() {
       <ul className="divide-y divide-zinc-100 text-sm">
         {data?.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center gap-3 py-2">
-            <b>{c.platform === "meta" ? "Meta" : "Google Ads"}</b> <span className="font-mono">{c.account_id}</span>
+            <b>{c.platform === "meta" ? "Meta" : c.platform === "google_ads" ? "Google Ads" : "Simulated"}</b> <span className="font-mono">{c.account_id}</span>
             <span className="text-zinc-500">{c.last_sync_at ? `synced ${when(c.last_sync_at)}` : "never synced"}</span>
             <button className="ml-auto text-xs text-brand hover:underline" onClick={() => setSync({ id: c.id, since: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), until: new Date().toISOString().slice(0, 10), brief: EMPTY_BRIEF, action: "offsite_conversion.fb_pixel_purchase", target: "", settle: 3 })}>Sync results</button>
             <button className="text-xs text-red-700 hover:underline" onClick={async () => { await authFetch(`/api/py/connections/${c.id}`, { method: "DELETE" }); mutate(); }}>Disconnect</button>

@@ -101,8 +101,8 @@ drafts creative copy, but it can never change a number.
 - **Team workspaces**: everyone gets a personal workspace; create agency workspaces and invite teammates with one-time links (optionally locked to an email, owner/admin/member roles). Approvals, comments, datasets, alerts and connections are shared inside a workspace.
 - **Review queue**: every client's latest plan and every saved dataset with the team's latest decision, sortable by what is closest to its guardrail, most money held back or still awaiting a decision.
 - **Alerts**: per-client rules (guardrail cushion, held-back money, pending results) and **"new results change the approved plan"** for your own data, checked daily by a Vercel cron and posted to Slack.
-- **Ad platform connectors**: pull ad-level results from Meta and Google Ads into a dataset or refresh an existing one (credentials encrypted at rest). A settling window skips the newest days, which the platforms keep revising, and a refresh keeps the guardrail counts you uploaded by CSV.
-- **Exports, search and polish**: CSV and print-to-PDF exports, search and filters over all 537 requests, an A/B test gallery, dark mode, a mobile menu and a "How it works" page.
+- **Ad platform connectors**: pull ad-level results from Meta and Google Ads into a dataset or refresh an existing one (credentials encrypted at rest). Google Ads signs in with a service account key or an OAuth refresh token; no developer token is needed since Google retired them in September 2026. A **simulated feed** demos the whole flow without an ad account. A settling window skips the newest days, which the platforms keep revising, and a refresh keeps the guardrail counts you uploaded by CSV.
+- **Exports, search and polish**: a one-page client PDF and a spreadsheet-safe CSV (cells that would run as formulas are neutralised) for any plan or what-if, search and filters over all 537 requests, an A/B test gallery, dark mode, a mobile menu and a "How it works" page.
 
 | Home | Plan view |
 | --- | --- |
@@ -295,6 +295,7 @@ npm run dev                                    # http://localhost:3000
 | POST | `/api/py/curve` | Budget sweep for one request |
 | GET | `/api/py/ab-tests` | Every completed A/B test, rebuilt arm by arm |
 | POST | `/api/py/ask` | `{question, campaign_id?}` → plan for a plain-English question |
+| POST | `/api/py/export/{pdf,csv}` | Download a plan (same body as `/plan`); `/api/py/uploads/{id}/export/{fmt}` for saved datasets |
 | POST | `/api/py/uploads/preview` | Plan an uploaded CSV without saving it |
 | GET, POST | `/api/py/reviews`, `/api/py/comments` | Decisions and comments on a plan (signed in) |
 | GET, POST | `/api/py/uploads`, `/api/py/uploads/{id}/plan` | Saved datasets (signed in) |

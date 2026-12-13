@@ -35,7 +35,10 @@ export default function UploadView() {
         <div className="mt-1 flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{data.upload.name}</h1>
           <span className="text-xs text-zinc-500">from {data.upload.source.replace("_", " ")} · {new Date(data.upload.created_at).toLocaleDateString()}</span>
-          <span className="ml-auto"><ExportButtons data={data} /></span>
+          <span className="ml-auto"><ExportButtons
+            data={data}
+            download={(fmt) => authFetch(`/api/py/uploads/${id}/export/${fmt}`, { method: "POST", body: JSON.stringify({ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit }) })}
+          /></span>
         </div>
       </div>
       <Section title="What if…" aside={isValidating ? <span className="text-xs text-zinc-500">updating…</span> : null}>

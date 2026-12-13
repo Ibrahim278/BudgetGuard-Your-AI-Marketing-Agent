@@ -1,36 +1,48 @@
 "use client";
+import { useState } from "react";
 import type { PlanResponse } from "@/lib/api";
 
-function csvCell(v: unknown) {
-  const s = v == null ? "" : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
+type Fmt = "pdf" | "csv";
 
-export function exportCsv(data: PlanResponse) {
-  const { plan, request, scopes } = data;
-  const funded = new Map(plan.allocations_json.map((a) => [`${a.ad_variant_id}|${a.scope.scope_id}`, a.allocation_usd]));
-  const head = ["case_id", "client", "ad", "market", "platform", "allocation_usd", "spend_to_date_usd", "qualifying_outcomes", "primary_metric", "primary_value", "guardrail", "guardrail_value_pct", "guardrail_limit_pct", "meets_limit", "confidence", "excluded_because"];
-  const rows = plan.decision_metrics_json.map((m) => {
-    const k = `${m.ad_variant_id}|${m.scope.scope_id}`;
-    const s = scopes[m.scope.scope_id];
-    return [request.case_id, data.client?.brand, m.ad_variant_id, s ? s.region || s.country : m.scope.scope_id, s?.platform, funded.get(k) ?? 0,
-      m.spend_usd, m.qualifying_outcomes, m.primary.name, m.primary.value, m.secondary.name, m.secondary.value, m.secondary.limit,
-      m.secondary.meets_limit, data.confidence?.[k]?.level, Array.isArray(m.excluded_because) ? m.excluded_because.join("; ") : m.excluded_because ?? ""];
-  });
-  const meta = [["unallocated_usd", plan.unallocated_budget_usd], ["budget_usd", request.budget_usd], ["rationale", plan.rationale]];
-  const text = [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\n") + "\n\n" + meta.map((r) => r.map(csvCell).join(",")).join("\n") + "\n";
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: `spendguard-${request.case_id}.csv` });
+/** Plan downloads come from the API: a one-page client PDF and a spreadsheet-safe CSV (no formula injection). */
+async function save(res: Response, fallback: string) {
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? `${res.status}`);
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? fallback;
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function ExportButtons({ data }: { data: PlanResponse }) {
-  const btn = "rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium hover:bg-zinc-50";
+export function ExportButtons({ data, download }: { data: PlanResponse; download?: (fmt: Fmt) => Promise<Response> }) {
+  const [busy, setBusy] = useState<Fmt | null>(null);
+  const [err, setErr] = useState("");
+  const get =
+    download ??
+    ((fmt: Fmt) =>
+      fetch(`/api/py/export/${fmt}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ case_id: data.request.case_id, ...data.overrides }),
+      }));
+  const run = async (fmt: Fmt) => {
+    setBusy(fmt);
+    setErr("");
+    try {
+      await save(await get(fmt), `spendguard-${data.request.case_id}.${fmt}`);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const btn = "rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium hover:bg-zinc-50 disabled:opacity-50";
   return (
-    <span className="no-print flex gap-2">
-      <button className={btn} onClick={() => exportCsv(data)}>Export CSV</button>
-      <button className={btn} onClick={() => window.print()}>Save as PDF</button>
+    <span className="no-print flex items-center gap-2">
+      <button className={btn} disabled={!!busy} onClick={() => run("csv")}>{busy === "csv" ? "Preparing…" : "Export CSV"}</button>
+      <button className={btn} disabled={!!busy} onClick={() => run("pdf")}>{busy === "pdf" ? "Preparing…" : "Download PDF"}</button>
+      <button className={btn} onClick={() => window.print()}>Print</button>
+      {err && <span className="text-xs text-red-700">{err}</span>}
     </span>
   );
 }

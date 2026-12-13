@@ -91,7 +91,7 @@ can rewrite explanations, read plain-English questions and draft creative copy, 
 - Search and filters over all 537 requests, an A/B test gallery, dark mode, a mobile layout and a "How it works" page.
 
 ### Teams and accounts
-- **Sign-in with Supabase** (email link or GitHub).
+- **Sign-in with Supabase** (email link, Google or GitHub).
 - **Team workspaces**: a personal workspace for everyone, agency workspaces with one-time invite links (optionally locked
   to an email) and owner, admin and member roles. Everything below is shared inside a workspace.
 - **Approvals and comments** on any plan, with a snapshot of exactly what was approved, and a decision history.
@@ -323,7 +323,8 @@ BudgetGuard deploys to [Vercel](https://vercel.com) as two projects from this re
 2. In *Project Settings → API*, copy the project URL and publishable key into the variables above.
 3. In *Connect*, copy the **Transaction pooler** connection string into `DATABASE_URL`. Tables are created on first use.
 4. In *Authentication → URL Configuration*, add your web URL and `http://localhost:3000` as redirect URLs. Enable the
-   GitHub provider for GitHub sign-in.
+   Google or GitHub provider under *Sign In / Providers*; the sign-in page shows a button for each one that is on.
+   Connect your own SMTP server under *Emails* so sign-in links reach people outside your Supabase organization.
 
 ## API reference
 

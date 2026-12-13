@@ -44,9 +44,11 @@ def confidence(metric: dict) -> dict:
 
 def evidence_policy() -> dict:
     """Product rules: an ad with n settled outcomes takes at most n / full_outcomes of a budget, and ads
-    are ranked on a conservative cost per outcome. Opt-in: 35 of the 37 worked sample answers give over
+    are ranked on a conservative cost per outcome. With settle_window, only outcomes whose guardrail window
+    had closed when the guardrail was reported count toward n. Opt-in: 35 of the 37 worked sample answers give over
     20% to an ad under 30 outcomes, so the threshold is a starting point to tune with the replay harness."""
-    return {"full_outcomes": int(os.environ.get("SPENDGUARD_EVIDENCE_FULL_OUTCOMES", "30")), "conservative_rank": True}
+    return {"full_outcomes": int(os.environ.get("SPENDGUARD_EVIDENCE_FULL_OUTCOMES", "30")), "conservative_rank": True,
+            "settle_window": True}
 
 
 def annotate_confidence(plan: dict) -> dict[str, dict]:

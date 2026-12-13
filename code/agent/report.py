@@ -162,6 +162,8 @@ class PlanBuilder:
                                  "projected_net_value_usd": _num(c.projected_net), "status": "projected"}
             if c.unit_value is not None and self.req["objective"] == "net_value":
                 m["unit_value_usd"] = _num(c.unit_value)
+            if (self.req.get("evidence_policy") or {}).get("settle_window") and c.outcome is not None:
+                m["outcomes_past_guardrail_window"] = c.mature_outcomes   # product rule only; never on HackerRank rows
             if c.blocked:
                 m["excluded_because"] = c.blocked
             out.append(m)

@@ -43,6 +43,8 @@ def evidence_rows(store, req: dict, plan: dict) -> dict[str, dict]:
         row = {
             "funded": (ad, sid) in funded, "cutoff": as_of,
             "settled_outcomes": m.get("qualifying_outcomes") if m["primary"].get("status") == "confirmed" else None,
+            # with the settle-window rule: outcomes whose guardrail window had closed when it was reported
+            "outcomes_past_window": m.get("outcomes_past_guardrail_window"),
             "outcome_status": m["primary"].get("status"), "guardrail_status": (m.get("secondary") or {}).get("status"),
             "deliveries_from": min((d["delivery_date"] for d in dels), default=None),
             "deliveries_to": max((d["delivery_date"] for d in dels), default=None),

@@ -136,3 +136,31 @@ def test_replay_harness_runs_and_scores():
     res = rp.replay(rp.DataStore(rp.ROOT / "dataset"), reqs, [0, 14], None)
     s0, s14 = rp.summarize(res[0]), rp.summarize(res[14], res[0])
     assert s0["plans"] == 10 and s0["breach_pct"] is not None and 0 <= s14["held_back_pct"] <= 100
+
+
+def test_one_day_old_results_are_held_back_until_returns_can_arrive():
+    """40 orders and 0 returns from yesterday: the 7-day return window hasn't closed, so nothing is funded yet."""
+    brief = dict(BRIEF, as_of="2026-11-21")
+    csv = ("ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,reported_on,delivery_date\n"
+           "ad_new,California,Facebook,200,40,0,40,2026-11-21,2026-11-20\n")
+    u = client.post("/api/py/uploads", headers=H, json={"name": "fresh", "brief": brief, "csv": csv}).json()
+    res = client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={}).json()
+    assert not split(res) and res["plan"]["unallocated_budget_usd"] == 1000
+    m = res["plan"]["decision_metrics_json"][0]
+    assert m["outcomes_past_guardrail_window"] == 0 and any("results too new" in r for r in m["excluded_because"])
+    off = client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={"evidence_guard": False}).json()
+    assert split(off) == {"ad_new": 1000}   # the old behaviour, still available with the rules off
+
+
+def test_cap_counts_only_outcomes_past_the_window():
+    """Old deliveries count, yesterday's don't: 15 matured of 55 orders -> at most 15/30 of the budget."""
+    brief = dict(BRIEF, as_of="2026-11-21")
+    csv = ("ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,reported_on,delivery_date\n"
+           "ad_a,California,Facebook,75,15,0,15,2026-11-21,2026-11-01\n"
+           "ad_a,California,Facebook,200,40,0,40,2026-11-21,2026-11-20\n")
+    u = client.post("/api/py/uploads", headers=H, json={"name": "mixed", "brief": brief, "csv": csv}).json()
+    res = client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={}).json()
+    assert split(res) == {"ad_a": 500}
+    assert "40 more are still inside the 7-day guardrail window" in res["plan"]["rationale"]
+    assert next(c for c in res["evaluation"]["checks"] if c["name"].startswith("thin evidence capped"))["ok"]
+    assert res["evidence"]["ad_a|scope_1"]["outcomes_past_window"] == 15

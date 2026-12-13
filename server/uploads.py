@@ -131,6 +131,9 @@ def _materialize(key: str, payload: str) -> str:
     scopes: dict[tuple, str] = {}
     caps: dict[str, float] = {}
     ads_seen = set()
+    # A row without a report date was exported at the cutoff, or at the latest date the file mentions.
+    dates = [r.get(k) for r in rows for k in ("delivery_date", "reported_on", "guardrail_reported_on") if r.get(k)]
+    exported = brief["as_of"] if brief["as_of"] != "2100-01-01" else max(dates, default=brief["as_of"])
     for i, r in enumerate(rows, start=1):
         key2 = (r["market"], r["platform"], r.get("channel") or "", r.get("audience") or "")
         if key2 not in scopes:
@@ -148,7 +151,7 @@ def _materialize(key: str, payload: str) -> str:
                                (r["ad_id"], CAMPAIGN_ID, r.get("ad_copy") or "", r.get("cta") or "", "", "campaign", brief["brand"]))
         did = f"delivery_{i}"
         day = r.get("delivery_date") or brief["as_of"]
-        rep = r.get("reported_on") or day
+        rep = r.get("reported_on") or exported
         dbs["delivery_report"].execute("insert into delivery_report values (?,?,?,?,?,?,?,?,?)", (
             did, sid, day, int(r.get("impressions") or 0), int(r.get("clicks") or 0), None, None, r["spend_usd"], r["ad_id"]))
         dbs["outcome_reports"].execute("insert into outcome_reports values (?,?,?,?,?,?,?,?)", (
@@ -156,7 +159,8 @@ def _materialize(key: str, payload: str) -> str:
         if brief["secondary_metric"] and r.get("guardrail_numerator") is not None:
             dbs["secondary_reports"].execute("insert into secondary_reports values (?,?,?,?,?,?,?,?)", (
                 f"secondary-report_{i}", did, brief["secondary_metric"], int(r["guardrail_numerator"]),
-                int(r["guardrail_denominator"]), 7, r.get("guardrail_reported_on") or rep, None))
+                int(r["guardrail_denominator"]), 7 if r.get("delivery_date") else None,   # no delivery date: window can't be judged
+                r.get("guardrail_reported_on") or rep, None))
     for sid, cap in caps.items():
         dbs["case_scopes"].execute("update case_scopes set max_spend_usd=? where scope_id=?", (cap, sid))
     for c in dbs.values():

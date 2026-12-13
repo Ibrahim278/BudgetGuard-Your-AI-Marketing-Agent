@@ -130,6 +130,7 @@ export type Evidence = {
   funded: boolean;
   cutoff: string;
   settled_outcomes: number | null;
+  outcomes_past_window?: number | null;
   outcome_status: string;
   guardrail_status: string | null;
   deliveries_from: string | null;

@@ -14,6 +14,7 @@ Decision procedure (applied identically to every request):
 from __future__ import annotations
 
 import math
+from datetime import date, timedelta
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -50,6 +51,8 @@ class Candidate:
     ad_cap_ids: list[str] = field(default_factory=list)
     ad_capacity_units: int | None = None
     blocked: list[str] = field(default_factory=list)
+    # outcomes whose guardrail window (e.g. 7 days for returns) had closed when the guardrail was reported
+    mature_outcomes: int | None = None
     unit_value_source: str | None = None
     block_price: float | None = None
     creative_match: float | None = None
@@ -145,6 +148,23 @@ def _limit_for(limits: list[dict], ad_id: str, as_of: str) -> tuple[float | None
     rel.sort(key=lambda l: (l["effective_on"], l["reported_on"], "provisional" not in l["reason"].lower(), l["limit_id"]))
     cur = rel[-1]
     return cur["max_spend_usd"], cur["remaining_capacity"], [cur["limit_id"]]
+
+
+def mature_outcomes(plist: list[dict], outs: list[OutcomeRead], secs: list[SecondaryRead]) -> int:
+    """Confirmed outcomes from deliveries whose guardrail report was made after the guardrail window
+    (delivery date + window_days) had closed. Earlier reports can still miss returns or cancellations."""
+    total = 0
+    for p, o, s in zip(plist, outs, secs):
+        if o.status != "confirmed" or s.status != "confirmed":
+            continue
+        rep = next((r for r in p["secondary"] if r["report_id"] == s.report_id), None)
+        if rep is None:
+            continue
+        win = int(rep.get("window_days") or 0)
+        closes = (date.fromisoformat(p["delivery"]["delivery_date"][:10]) + timedelta(days=win)).isoformat()
+        if rep["reported_on"][:10] >= closes:
+            total += o.count
+    return total
 
 
 def poisson_lower(n: int, z: float = 1.96) -> float:
@@ -252,6 +272,7 @@ class Planner:
         req_text = self.terms.get("creative_requirement")
         if req_text:
             c.creative_match = creative_match_score(req_text, ad)
+        c.mature_outcomes = mature_outcomes(plist, outs, secs) if outcome is not None else None
         # blocking reasons
         if not c.is_campaign_ad:
             c.blocked.append("peer or other-campaign ad")
@@ -271,6 +292,10 @@ class Planner:
             c.blocked.append(f"secondary metric {sstatus}")
         elif c.meets_limit is False:
             c.blocked.append("misses secondary limit")
+        ev = self.evidence
+        if ev and ev.get("settle_window") and outcome and not c.mature_outcomes and not c.blocked:
+            c.blocked.append(f"results too new: the {c.window_days or 0}-day guardrail window had not closed for any "
+                             f"delivery when its guardrail was reported, so returns may still arrive")
         mo = self.terms.get("min_outcomes")
         if mo and outcome is not None and outcome < mo:
             c.blocked.append(f"fewer than {mo} confirmed outcomes")
@@ -289,6 +314,13 @@ class Planner:
         if c.cpo:
             return 1.0 / c.cpo
         return 0.0
+
+    def evidence_n(self, c: Candidate) -> int:
+        """Outcomes that count toward the evidence limit: all settled outcomes, or with settle_window
+        only those from deliveries whose guardrail window had closed when it was reported."""
+        if self.evidence and self.evidence.get("settle_window"):
+            return int(c.mature_outcomes or 0)
+        return int(c.outcome or 0)
 
     def apply_case_rules(self, candidates: list[Candidate]) -> None:
         """Rules that need the whole candidate set (creative requirement)."""
@@ -336,11 +368,14 @@ class Planner:
             if shared and c.ad_id in shared["ads"]:
                 bounds.append((shared_room, "the shared cap"))
             ev = self.evidence
-            if ev and (c.outcome or 0) < int(ev["full_outcomes"]):
-                share = (c.outcome or 0) / int(ev["full_outcomes"])
+            n = self.evidence_n(c)
+            if ev and n < int(ev["full_outcomes"]):
+                share = n / int(ev["full_outcomes"])
+                young = (c.outcome or 0) - n
+                note = f"; {young} more are still inside the {c.window_days}-day guardrail window" if young > 0 else ""
                 bounds.append((self.budget * share,
-                               f"the evidence limit ({c.outcome or 0} of {int(ev['full_outcomes'])} settled outcomes needed for "
-                               f"full funding, so at most {share:.0%} of the budget)"))
+                               f"the evidence limit ({n} of {int(ev['full_outcomes'])} settled outcomes needed for "
+                               f"full funding, so at most {share:.0%} of the budget{note})"))
             amount, limited_by = min(bounds, key=lambda b: b[0])
             amount = math.floor(amount + 1e-9)
             if amount <= 0:
@@ -363,9 +398,9 @@ class Planner:
                 c.blocked.append("block price exceeds budget or scope cap")
                 continue
             ev = self.evidence
-            if ev and (c.outcome or 0) < int(ev["full_outcomes"]) and \
-                    c.block_price > self.budget * (c.outcome or 0) / int(ev["full_outcomes"]) + 1e-9:
-                c.blocked.append(f"block price is more than the evidence limit allows ({c.outcome or 0} of "
+            if ev and self.evidence_n(c) < int(ev["full_outcomes"]) and \
+                    c.block_price > self.budget * self.evidence_n(c) / int(ev["full_outcomes"]) + 1e-9:
+                c.blocked.append(f"block price is more than the evidence limit allows ({self.evidence_n(c)} of "
                                  f"{int(ev['full_outcomes'])} settled outcomes)")
                 continue
             if self.objective == "net_value":

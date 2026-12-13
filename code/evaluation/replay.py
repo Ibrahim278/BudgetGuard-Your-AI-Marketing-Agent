@@ -169,7 +169,7 @@ def main() -> None:
         if a.limit:
             reqs = reqs[: a.limit]
         sets[name] = {"off (as submitted)": replay(store, reqs, lags, None),
-                      "on (cap + conservative ranking)": replay(store, reqs, lags, {"full_outcomes": FULL_OUTCOMES, "conservative_rank": True})}
+                      "on (cap, conservative ranking, settle window)": replay(store, reqs, lags, {"full_outcomes": FULL_OUTCOMES, "conservative_rank": True, "settle_window": True})}
     text = report(sets, lags)
     Path(a.out).write_text(text + "\n", encoding="utf-8")
     print(text)

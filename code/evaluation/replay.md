@@ -21,10 +21,10 @@ separately; the 500 scored requests have no answer key, so this replay is the on
 | off (as submitted) | 7 days | 500 | 0.6% | 2 | 35 | 31.8% | 8.2% | 37.5% |
 | off (as submitted) | 14 days | 500 | 0.0% | 0 | 16 | 64.7% | 2.1% | 69.1% |
 | off (as submitted) | 28 days | 500 | 0.0% | 0 | 12 | 70.8% | 2.6% | 74.9% |
-| on (cap + conservative ranking) | 0 days | 500 | 0.0% | 0 | 7 | n/a | 12.9% | 10.5% |
-| on (cap + conservative ranking) | 7 days | 500 | 0.6% | 2 | 35 | 31.8% | 6.1% | 38.9% |
-| on (cap + conservative ranking) | 14 days | 500 | 0.0% | 0 | 16 | 64.2% | 2.1% | 69.1% |
-| on (cap + conservative ranking) | 28 days | 500 | 0.0% | 0 | 12 | 70.5% | 2.6% | 74.9% |
+| on (cap, conservative ranking, settle window) | 0 days | 500 | 0.0% | 0 | 7 | n/a | 12.9% | 10.5% |
+| on (cap, conservative ranking, settle window) | 7 days | 500 | 0.6% | 2 | 35 | 31.8% | 6.1% | 38.9% |
+| on (cap, conservative ranking, settle window) | 14 days | 500 | 0.0% | 0 | 16 | 64.2% | 2.1% | 69.1% |
+| on (cap, conservative ranking, settle window) | 28 days | 500 | 0.0% | 0 | 12 | 70.5% | 2.6% | 74.9% |
 
 ## Sample requests (37, used to build the planner)
 
@@ -34,8 +34,8 @@ separately; the 500 scored requests have no answer key, so this replay is the on
 | off (as submitted) | 7 days | 37 | n/a | 0 | 0 | 100.0% | n/a | 100.0% |
 | off (as submitted) | 14 days | 37 | n/a | 0 | 0 | 100.0% | n/a | 100.0% |
 | off (as submitted) | 28 days | 37 | n/a | 0 | 0 | 100.0% | n/a | 100.0% |
-| on (cap + conservative ranking) | 0 days | 37 | 0.0% | 0 | 0 | n/a | 100.0% | 27.3% |
-| on (cap + conservative ranking) | 7 days | 37 | n/a | 0 | 0 | 100.0% | n/a | 100.0% |
-| on (cap + conservative ranking) | 14 days | 37 | n/a | 0 | 0 | 100.0% | n/a | 100.0% |
-| on (cap + conservative ranking) | 28 days | 37 | n/a | 0 | 0 | 100.0% | n/a | 100.0% |
+| on (cap, conservative ranking, settle window) | 0 days | 37 | 0.0% | 0 | 0 | n/a | 100.0% | 27.3% |
+| on (cap, conservative ranking, settle window) | 7 days | 37 | n/a | 0 | 0 | 100.0% | n/a | 100.0% |
+| on (cap, conservative ranking, settle window) | 14 days | 37 | n/a | 0 | 0 | 100.0% | n/a | 100.0% |
+| on (cap, conservative ranking, settle window) | 28 days | 37 | n/a | 0 | 0 | 100.0% | n/a | 100.0% |
 

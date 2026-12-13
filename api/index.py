@@ -38,7 +38,7 @@ from agent.analysis import analyze_comparison  # noqa: E402
 from agent.tools import DataStore, Tools, Trace, load_requests  # noqa: E402
 
 sys.path.insert(0, str(ROOT))
-from server import insights  # noqa: E402
+from server import ask as asker, insights  # noqa: E402
 
 
 def _load_evaluator():
@@ -409,6 +409,45 @@ def _ab_index() -> dict[str, dict]:
             "reported_on": a["reported_on"], "arms": arms, "winner": best["arm_id"] if best else None,
             "cost_change_pct": lift,
         }
+    return out
+
+
+class AskRequest(BaseModel):
+    question: str = Field(..., min_length=8, max_length=2000)
+    campaign_id: str | None = None
+
+
+@router.post("/ask")
+def ask(body: AskRequest) -> dict[str, Any]:
+    """Plan a question typed in plain English. Claude reads it when enabled; rules otherwise."""
+    s = store()
+    parsed, parser = None, "rules"
+    llm = web_llm()
+    if llm.enabled and _take_llm_slot():
+        parsed = asker.parse_with_claude(llm, body.question, s.briefs)
+        parser = "claude" if parsed else "rules"
+    if parsed is None:
+        parsed = asker.parse_rules(body.question, s.briefs)
+    if body.campaign_id:
+        parsed["campaign_id"] = body.campaign_id
+    if not parsed.get("campaign_id") or parsed["campaign_id"] not in s.briefs:
+        raise HTTPException(422, "Name a client in the question (for example Nike or Starbucks), or pick one.")
+    base = asker.base_request(parsed["campaign_id"], list(requests_by_id().values()))
+    if not base:
+        raise HTTPException(422, "No approved markets on file for that client yet.")
+    req = {**base, "question": parsed.get("restated_question") or body.question}
+    overrides: dict[str, Any] = {}
+    if parsed.get("budget_usd") is not None:
+        req["budget_usd"] = f"{float(parsed['budget_usd']):g}"
+        overrides["budget_usd"] = float(parsed["budget_usd"])
+    if parsed.get("secondary_limit_pct") is not None and req.get("secondary_metric"):
+        req["secondary_limit_pct"] = f"{float(parsed['secondary_limit_pct']):g}"
+        overrides["secondary_limit_pct"] = float(parsed["secondary_limit_pct"])
+    if parsed.get("as_of"):
+        req["as_of"] = parsed["as_of"]
+        overrides["as_of"] = parsed["as_of"]
+    out = _respond(req, overrides, build_row(s, req))
+    out["ask"] = {"parser": parser, "parsed": parsed, "based_on": base["case_id"], "original_question": body.question}
     return out
 
 

@@ -263,3 +263,13 @@ async function postJson<T>(url: string, body: unknown, headers: Record<string, s
 
 export const postCurve = (body: PlanBody & { points?: number }) => postJson<Curve>("/api/py/curve", body);
 export { postJson };
+
+export type AskResponse = PlanResponse & {
+  ask: {
+    parser: "claude" | "rules";
+    based_on: string;
+    original_question: string;
+    parsed: { campaign_id: string; budget_usd: number | null; secondary_limit_pct: number | null; as_of: string | null; restated_question: string; notes: string };
+  };
+};
+export const postAsk = (body: { question: string; campaign_id?: string }) => postJson<AskResponse>("/api/py/ask", body);

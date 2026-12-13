@@ -66,3 +66,24 @@ def test_ab_gallery_and_case_search():
     tests = client.get("/api/py/ab-tests").json()
     assert len(tests) > 50 and all(len(t["arms"]) >= 2 for t in tests)
     assert len(client.get("/api/py/cases").json()) == 537
+
+
+def test_ask_rules_parser_without_claude():
+    q = "Where should Nike put $300 next week while keeping the eligible air return rate at or below 9%?"
+    body = client.post("/api/py/ask", json={"question": q}).json()
+    assert body["ask"]["parser"] == "rules"
+    assert body["request"]["campaign_id"] == next(c["campaign_id"] for c in client.get("/api/py/clients").json() if c["brand"] == "Nike")
+    assert body["overrides"]["budget_usd"] == 300 and body["overrides"]["secondary_limit_pct"] == 9
+    total = sum(a["allocation_usd"] for a in body["plan"]["allocations_json"]) + body["plan"]["unallocated_budget_usd"]
+    assert abs(total - 300) < 0.01
+
+
+def test_ask_needs_a_client():
+    assert client.post("/api/py/ask", json={"question": "Where should we spend $100?"}).status_code == 422
+
+
+def test_ask_ignores_per_dollar_units():
+    from server.ask import parse_rules
+    from api.index import store
+    p = parse_rules("How many outcomes per $100 would Samsung get from a $250 budget?", store().briefs)
+    assert p["budget_usd"] == 250

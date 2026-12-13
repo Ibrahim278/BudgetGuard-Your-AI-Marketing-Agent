@@ -23,7 +23,7 @@ export default function Home() {
             client&apos;s guardrail metric inside its limit. Every plan is scored by an independent evaluator.
           </p>
           <div className="mt-6 flex gap-3">
-            <Link href="#clients" className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90">
+            <Link href="#clients" className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-[#fff] hover:opacity-90">
               Explore clients
             </Link>
             <Link href="/evaluation" className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium hover:bg-zinc-50">

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Comparison, DecisionMetric, PlanBody, PlanResponse } from "@/lib/api";
 import { money, postExplain, useHealth, words } from "@/lib/api";
 import { Badge, Section } from "@/components/ui";
+import { TraceReplay } from "@/components/TraceReplay";
 
 function fmtPrimary(m: DecisionMetric) {
   const p = m.primary;
@@ -25,6 +26,7 @@ function Candidates({ data }: { data: PlanResponse }) {
             <th className="pr-3 text-right">Outcomes</th>
             <th className="pr-3 text-right">{words(rows[0].primary.name)}</th>
             <th className="pr-3">{words(rows[0].secondary.name)}</th>
+            <th className="pr-3">Confidence</th>
             <th>Decision</th>
           </tr>
         </thead>
@@ -57,14 +59,31 @@ function Candidates({ data }: { data: PlanResponse }) {
                     {sec.meets_limit == null && <span className="text-zinc-500">– not settled</span>}
                   </div>
                 </td>
+                <td className="pr-3 text-xs">
+                  <ConfidenceCell c={data.confidence?.[`${m.ad_variant_id}|${m.scope.scope_id}`]} />
+                </td>
                 <td className="text-xs">
-                  {isFunded ? <span className="font-medium text-brand">Funded</span> : <span className="text-zinc-500">{m.excluded_because ? words(m.excluded_because) : "Not funded"}</span>}
+                  {isFunded ? <span className="font-medium text-brand">Funded</span> : <span className="text-zinc-500">{m.excluded_because ? [m.excluded_because].flat().join("; ") : "Ranked behind"}</span>}
                 </td>
               </tr>
             );
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function ConfidenceCell({ c }: { c?: PlanResponse["confidence"][string] }) {
+  if (!c) return <span className="text-zinc-400">n/a</span>;
+  const cls = c.level === "high" ? "text-green-700" : c.level === "medium" ? "text-amber-700" : "text-red-700";
+  return (
+    <div title={c.flags.join("\n") || "Large enough sample; the range stays on one side of the limit."}>
+      <span className={`font-medium ${cls}`}>{c.level === "high" ? "● high" : c.level === "medium" ? "◐ medium" : "○ low"}</span>
+      {c.secondary_ci && <div className="text-zinc-500">95%: {c.secondary_ci[0]}–{c.secondary_ci[1]}%</div>}
+      {c.flags.length > 0 && (
+        <div className="max-w-48 text-zinc-500">{c.flags[0].includes("straddles") ? "range crosses the limit" : c.flags[0]}</div>
+      )}
     </div>
   );
 }
@@ -152,7 +171,7 @@ export function PlanDetails({ data, submitted }: { data: PlanResponse; submitted
         {liveText && <p className="mt-2 text-xs text-zinc-500">{liveText.note}</p>}
       </Section>
 
-      <Section title="Options considered">
+      <Section title="Options considered" aside={<span className="text-xs text-zinc-500">Confidence uses a 95% range on the guardrail rate and the outcome count</span>}>
         <Candidates data={data} />
       </Section>
 
@@ -217,14 +236,7 @@ export function PlanDetails({ data, submitted }: { data: PlanResponse; submitted
               ))}
             </ul>
           ) : (
-            <ol className="max-h-96 space-y-1 overflow-y-auto font-mono text-xs">
-              {data.trace.tool_calls.map((t, i) => (
-                <li key={i} className="rounded bg-zinc-50 px-2 py-1">
-                  <span className="text-zinc-400">{i + 1}.</span> <b>{t.tool}</b>({Object.values(t.args).join(", ")})
-                  <span className="text-zinc-500"> → {t.returned.length} records{t.note ? ` · ${t.note}` : ""}</span>
-                </li>
-              ))}
-            </ol>
+            <TraceReplay trace={data.trace} />
           )}
         </Section>
       </div>

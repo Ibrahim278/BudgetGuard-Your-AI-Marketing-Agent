@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { fetcher, money, postPlan, words, type PlanResponse } from "@/lib/api";
@@ -8,6 +8,8 @@ import { AllocationChart } from "@/components/AllocationChart";
 import { WhatIf, type WhatIfValues } from "@/components/WhatIf";
 import { PlanDetails } from "@/components/PlanDetails";
 import { Badge, ErrorBox, Loading, Section } from "@/components/ui";
+import { BudgetCurve } from "@/components/BudgetCurve";
+import { ExportButtons } from "@/components/Export";
 
 function useDebounced<T>(value: T, ms = 250) {
   const [v, setV] = useState(value);
@@ -32,8 +34,27 @@ export default function CaseView() {
         : null,
     [base.data],
   );
-  const [values, setValues] = useState<WhatIfValues | null>(null);
-  const current = values ?? baseValues;
+  const search = useSearchParams();
+  const router = useRouter();
+  const fromUrl = useMemo<WhatIfValues | null>(() => {
+    if (!baseValues || !(search.get("b") || search.get("l") || search.get("d"))) return null;
+    return {
+      budget_usd: search.get("b") ? Number(search.get("b")) : baseValues.budget_usd,
+      secondary_limit_pct: search.get("l") ? Number(search.get("l")) : baseValues.secondary_limit_pct,
+      as_of: search.get("d") || baseValues.as_of,
+    };
+  }, [search, baseValues]);
+  const [values, setValuesState] = useState<WhatIfValues | null>(null);
+  const current = values ?? fromUrl ?? baseValues;
+  const setValues = (v: WhatIfValues) => {
+    setValuesState(v);
+    if (!baseValues) return;
+    const q = new URLSearchParams();
+    if (v.budget_usd !== baseValues.budget_usd) q.set("b", String(v.budget_usd));
+    if (v.secondary_limit_pct !== baseValues.secondary_limit_pct) q.set("l", String(v.secondary_limit_pct));
+    if (v.as_of !== baseValues.as_of) q.set("d", v.as_of);
+    router.replace(`/cases/${id}${q.size ? `?${q}` : ""}`, { scroll: false });
+  };
   const debounced = useDebounced(current);
   const isBase =
     !debounced ||
@@ -68,6 +89,15 @@ export default function CaseView() {
           <h1 className="text-2xl font-semibold tracking-tight">Budget request {req.case_id}</h1>
           <Badge status={data.evaluation.verdict} label={`evaluator: ${data.evaluation.verdict.replace(/_/g, " ").toLowerCase()}`} />
           {!isBase && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">what-if scenario</span>}
+          <span className="ml-auto flex items-center gap-2">
+            <Link
+              href={`/compare?case=${id}&a=${baseValues.budget_usd},${baseValues.secondary_limit_pct},${baseValues.as_of}&b=${current.budget_usd},${current.secondary_limit_pct},${current.as_of}`}
+              className="no-print rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium hover:bg-zinc-50"
+            >
+              Compare scenarios
+            </Link>
+            <ExportButtons data={data} />
+          </span>
         </div>
         <p className="mt-3 max-w-4xl text-zinc-700">{req.question}</p>
         <p className="mt-2 text-sm text-zinc-500">
@@ -99,7 +129,7 @@ export default function CaseView() {
         </Section>
         <Section title="What if…">
           <WhatIf
-            key={id}
+            key={`${id}-${fromUrl ? "url" : "base"}`}
             base={baseValues}
             values={current}
             onChange={setValues}
@@ -110,6 +140,20 @@ export default function CaseView() {
       </div>
 
       <PlanDetails data={data} submitted={isBase ? submitted.data : undefined} />
+
+      <Section
+        title="What more budget would buy"
+        aside={<span className="text-xs text-zinc-500">Expected now: about {data.expected.expected_outcomes} outcomes{data.expected.expected_value_usd ? `, ${money(data.expected.expected_value_usd)} value` : ""}</span>}
+      >
+        <BudgetCurve
+          body={{
+            case_id: id,
+            budget_usd: Number(data.request.budget_usd),
+            secondary_limit_pct: data.request.secondary_limit_pct ? Number(data.request.secondary_limit_pct) : undefined,
+            as_of: data.request.as_of,
+          }}
+        />
+      </Section>
     </div>
   );
 }

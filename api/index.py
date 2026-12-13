@@ -39,6 +39,7 @@ from agent.tools import DataStore, Tools, Trace, load_requests  # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 from server import ask as asker, insights  # noqa: E402
+from server import evidence as evidence_mod  # noqa: E402
 from server import export as exporter  # noqa: E402
 from server import uploads as uploader  # noqa: E402
 from server.accounts import make_router  # noqa: E402
@@ -228,9 +229,23 @@ def _respond(req: dict, overrides: dict, res: dict) -> dict[str, Any]:
         "trace": res["trace"],
         "confidence": insights.annotate_confidence(row),
         "expected": insights.expected_results(row),
-        "evaluation": {"verdict": ev["verdict"],
-                       "checks": [{"area": a, "name": n, "ok": ok, "detail": d} for a, n, ok, d in ev["checks"]]},
+        **_evidence_and_freshness(s, req, row, {"verdict": ev["verdict"],
+                                                "checks": [{"area": a, "name": n, "ok": ok, "detail": d} for a, n, ok, d in ev["checks"]]}),
     }
+
+
+def _evidence_and_freshness(data_store, req: dict, row: dict, evaluation: dict, loud: bool = False) -> dict:
+    """Evidence beside each option, and a check that a funded ad's guardrail data matches its outcomes.
+    Your own data (loud=True): a stale or partial guardrail FAILs the plan. Demo cases: a warning, so the
+    HackerRank plans stay comparable with their submitted verdicts."""
+    ev_rows = evidence_mod.evidence_rows(data_store, req, row)
+    stale = evidence_mod.stale_funded(ev_rows)
+    checks = evaluation["checks"] + [{"area": "Decision", "name": "guardrail data covers the same deliveries and dates as the outcomes",
+                                      "ok": not stale, "detail": "; ".join(stale)}]
+    verdict = evaluation["verdict"]
+    if stale:
+        verdict = "FAIL" if loud else ("PASS_WITH_WARNINGS" if verdict == "PASS" else verdict)
+    return {"evidence": ev_rows, "evaluation": {"verdict": verdict, "checks": checks}}
 
 
 @router.post("/plan")
@@ -491,7 +506,7 @@ def _plan_upload(brief: dict, rows: list[dict], overrides: dict) -> dict:
     up_dir = uploader.dataset_for(brief, rows)
     up_store = DataStore(up_dir)
     req = uploader.request_for(brief, overrides.get("budget_usd"), overrides.get("secondary_limit_pct"), overrides.get("as_of"))
-    if overrides.get("evidence_guard"):   # opt-in: thresholds still need evidence before any default
+    if overrides.get("evidence_guard", True):   # on for your own clients; off only if you turn it off
         req["evidence_policy"] = insights.evidence_policy()
     res = build_row(up_store, req)
     row = res["row"]
@@ -501,7 +516,7 @@ def _plan_upload(brief: dict, rows: list[dict], overrides: dict) -> dict:
             "ads": {a["ad_variant_id"]: _ad_view(up_store.ads[a["ad_variant_id"]]) for a in row["decision_metrics_json"] if a["ad_variant_id"] in up_store.ads},
             "plan": row, "trace": res["trace"], "confidence": insights.annotate_confidence(row),
             "expected": insights.expected_results(row),
-            "evaluation": _evaluate_on(up_dir, req, row, res["trace"])}
+            **_evidence_and_freshness(up_store, req, row, _evaluate_on(up_dir, req, row, res["trace"]), loud=True)}
 
 
 def _evaluate_on(data_dir: Path, req: dict, row: dict, trace: dict) -> dict:

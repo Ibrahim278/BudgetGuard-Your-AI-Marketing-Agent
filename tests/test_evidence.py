@@ -31,7 +31,7 @@ def test_thin_ad_takes_everything_without_the_rule():
 
 def test_rule_caps_thin_ad_and_evaluator_checks_it():
     u = client.post("/api/py/uploads", headers=H, json={"name": "audit2", "brief": BRIEF, "csv": CSV}).json()
-    assert "ad_a" in split(client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={}).json())  # off by default
+    assert "ad_a" not in split(client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={}).json())  # on by default for uploads
     res = client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={"evidence_guard": True}).json()
     s = split(res)
     # conservative ranking puts the 400-order ad first; the 6-order ad could take at most 6/30 = 20% anyway
@@ -75,3 +75,51 @@ def test_evaluator_flags_thin_concentration_on_its_own():
     assert not risk["ok"] and "6 settled outcomes" in risk["detail"] and off["evaluation"]["verdict"] == "PASS_WITH_WARNINGS"
     on = client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={"evidence_guard": True}).json()
     assert next(c for c in on["evaluation"]["checks"] if c["area"] == "Risk")["ok"]
+
+
+def test_evidence_beside_each_dollar_and_stale_guardrail_fails_loudly():
+    """Outcomes restated weeks after the guardrail report: the plan FAILs on your own data."""
+    csv = ("ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,reported_on,delivery_date\n"
+           "ad_b,New York,Facebook,4000,400,200,4000,2026-11-20,2026-11-10\n")
+    u = client.post("/api/py/uploads", headers=H, json={"name": "fresh", "brief": BRIEF, "csv": csv}).json()
+    res = client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={}).json()
+    ev = next(v for v in res["evidence"].values() if v["funded"])
+    assert ev["settled_outcomes"] == 400 and ev["cutoff"] and ev["guardrail_reported_on"] and ev["fresh"]
+    assert res["evaluation"]["verdict"] != "FAIL"
+
+    from server import evidence
+    stale = {"x|s": {"funded": True, "fresh": False, "issues": ["guardrail data is 30 days older"]}}
+    assert evidence.stale_funded(stale) == ["x in s: guardrail data is 30 days older"]
+
+
+def test_demo_case_shows_evidence_and_warns_on_stale_guardrail():
+    res = client.post("/api/py/plan", json={"case_id": "case_126"}).json()
+    funded = [v for v in res["evidence"].values() if v["funded"]]
+    assert funded and all("cutoff" in v and "settled_outcomes" in v for v in funded)
+    check = next(c for c in res["evaluation"]["checks"] if c["name"].startswith("guardrail data covers"))
+    assert not check["ok"] and res["evaluation"]["verdict"] == "PASS_WITH_WARNINGS"
+
+
+def test_sync_refresh_with_old_returns_fails_loudly(monkeypatch):
+    import copy
+
+    from server import connectors as cx
+    monkeypatch.setenv("SPENDGUARD_SECRET_KEY", "x7mL0bqv1yTLvo2R3iX7nW8B1nH0F9sZ5cK2uJ4dQeA=")
+    h = {"X-Dev-User": "fresh@test.dev"}
+    csv = ("ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,reported_on,delivery_date\n"
+           "ad_b,New York,Facebook,4000,400,200,4000,2026-11-01,2026-10-25\n")
+    u = client.post("/api/py/uploads", headers=h, json={"name": "acct", "brief": BRIEF, "csv": csv}).json()
+    assert client.post(f"/api/py/uploads/{u['id']}/plan", headers=h, json={}).json()["evaluation"]["verdict"] != "FAIL"
+    # a month later the platform restates orders; returns still come from the old CSV
+    new = [{"ad_id": "ad_b", "ad_copy": "", "cta": "", "market": "New York", "country": "", "platform": "Facebook", "audience": "",
+            "channel": "", "os": "", "language": "", "spend_usd": 6000.0, "outcomes": 600, "impressions": 0, "clicks": 0,
+            "max_spend_usd": None, "guardrail_numerator": None, "guardrail_denominator": None,
+            "delivery_date": "2026-10-25", "reported_on": "2026-12-01"}]
+    monkeypatch.setitem(cx.FETCHERS, "meta", lambda creds, settings: copy.deepcopy(new))
+    conn = client.post("/api/py/connections", headers=h, json={"platform": "meta", "account_id": "999", "credentials": {"access_token": "t"}}).json()
+    client.post(f"/api/py/connections/{conn['id']}/sync", headers=h,
+                json={"since": "2026-10-01", "until": "2026-12-01", "upload_id": u["id"], "settle_days": 0})
+    res = client.post(f"/api/py/uploads/{u['id']}/plan", headers=h, json={}).json()
+    assert res["evaluation"]["verdict"] == "FAIL"
+    check = next(c for c in res["evaluation"]["checks"] if c["name"].startswith("guardrail data covers"))
+    assert "30 days older" in check["detail"]

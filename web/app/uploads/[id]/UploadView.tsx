@@ -8,6 +8,7 @@ import { jsonOrThrow, useAuth } from "@/lib/auth";
 import { AllocationChart } from "@/components/AllocationChart";
 import { ExportButtons } from "@/components/Export";
 import { EvidenceGuard } from "@/components/EvidenceGuard";
+import { FundedEvidence } from "@/components/FundedEvidence";
 import { PlanDetails } from "@/components/PlanDetails";
 import { ReviewPanel } from "@/components/ReviewPanel";
 import { SignInCard } from "@/components/SignIn";
@@ -20,7 +21,7 @@ export default function UploadView() {
   const { user, ready, authFetch } = useAuth();
   const [budget, setBudget] = useState<number | "">("");
   const [limit, setLimit] = useState<number | "">("");
-  const [guard, setGuard] = useState(false);
+  const [guard, setGuard] = useState(true);
   const { data, error, isValidating } = useSWR<UploadPlan>(user ? ["upload", id, budget, limit, guard, user.id] : null, async () =>
     jsonOrThrow(await authFetch(`/api/py/uploads/${id}/plan`, { method: "POST", body: JSON.stringify({ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit, evidence_guard: guard }) })),
     { keepPreviousData: true },
@@ -52,6 +53,7 @@ export default function UploadView() {
       </Section>
       <Section title="Recommended budget split" aside={<span className="text-sm text-zinc-500">about {data.expected.expected_outcomes} expected outcomes</span>}>
         <AllocationChart allocations={data.plan.allocations_json} unallocated={data.plan.unallocated_budget_usd} budget={Number(data.request.budget_usd)} scopes={data.scopes} />
+        <FundedEvidence data={data} />
       </Section>
       <ReviewPanel caseId={`upload:${id}`} scenario={{ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit, evidence_guard: guard }} />
       <PlanDetails data={data} />

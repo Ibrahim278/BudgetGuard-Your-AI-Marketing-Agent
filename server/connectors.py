@@ -58,7 +58,9 @@ def merge_protected(old_rows: list[dict], new_rows: list[dict]) -> list[dict]:
     for r in new_rows:
         old = keep.get((r["ad_id"], r["market"]))
         if old and r.get("guardrail_denominator") is None:
-            r = {**r, "guardrail_numerator": old.get("guardrail_numerator"), "guardrail_denominator": old["guardrail_denominator"]}
+            # keep the old report date too, so the freshness check can see the counts are older than the outcomes
+            r = {**r, "guardrail_numerator": old.get("guardrail_numerator"), "guardrail_denominator": old["guardrail_denominator"],
+                 "guardrail_reported_on": old.get("guardrail_reported_on") or old.get("reported_on")}
         out.append(r)
     return out
 

@@ -113,7 +113,7 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
     class UploadPlanIn(BaseModel):
         budget_usd: float | None = Field(None, ge=0)
         secondary_limit_pct: float | None = Field(None, ge=0, le=100)
-        evidence_guard: bool = False
+        evidence_guard: bool = True
 
     @r.post("/uploads/{upload_id}/plan")
     def plan_saved(upload_id: str, body: UploadPlanIn, user: dict = Depends(current_member)) -> dict:

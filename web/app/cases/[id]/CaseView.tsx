@@ -10,6 +10,7 @@ import { PlanDetails } from "@/components/PlanDetails";
 import { Badge, ErrorBox, Loading, Section } from "@/components/ui";
 import { BudgetCurve } from "@/components/BudgetCurve";
 import { EvidenceGuard } from "@/components/EvidenceGuard";
+import { FundedEvidence } from "@/components/FundedEvidence";
 import { ExportButtons } from "@/components/Export";
 import { ReviewPanel } from "@/components/ReviewPanel";
 
@@ -137,6 +138,7 @@ export default function CaseView() {
             budget={budget}
             scopes={data.scopes}
           />
+          <FundedEvidence data={data} />
         </Section>
         <Section title="What if…">
           <WhatIf

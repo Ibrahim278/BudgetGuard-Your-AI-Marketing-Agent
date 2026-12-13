@@ -90,17 +90,17 @@ drafts creative copy, but it can never change a number.
   clarity.
 
 ### Web app
-- **Client explorer**: all 30 clients with their brief, budget, goal, guardrail and
-  creatives (images, carousels and videos).
-- **Plan view**: budget split chart, rationale, options considered with the reason each
-  was funded or not, comparisons and proposed tests, creative recommendations, the
-  evaluator's checks, cited evidence and the full tool trace.
-- **What-if controls**: change the budget, the guardrail limit or the evidence cutoff and
-  re-plan instantly (about 7 ms per plan, no model calls). Each scenario is re-scored
-  by the evaluator.
-- **Evaluation dashboard**: verdicts for all 500 scored plans and sample agreement.
-- **Opt-in "Rewrite with Claude"**: off by default, rate limited, and the numbers lock
-  still applies.
+- **Budget review dashboard**: all 30 clients on one screen with funded vs. held-back money, who sits closest to their guardrail, and why options were not funded.
+- **Plan view**: budget split, rationale, options considered with a **confidence** rating (95% range on the guardrail rate and sample size), comparisons and proposed tests, creative recommendations, evaluator checks, cited evidence and an animated **replay of the agent's tool calls**.
+- **What-if controls**: change the budget, guardrail limit or evidence date and re-plan in about 7 ms; the scenario lives in the URL so it can be shared.
+- **Budget curve**: re-plans across a budget sweep to show where extra money stops helping.
+- **Scenario compare**: two plans side by side with what moved and why.
+- **Ask in plain English**: type a budget question; Claude (or a rule-based parser without a key) maps it onto the client's approved markets and the planner answers.
+- **Plan your own client**: paste or upload a CSV of ads and results; SpendGuard builds a dataset from it and runs the same planner and evaluator.
+- **Accounts (Supabase)**: sign in with email or GitHub, approve, reject or request changes on a plan with a snapshot of what was approved, comment threads, decision history, saved datasets.
+- **Alerts**: per-client rules (guardrail cushion, held-back money, pending results), checked daily by a Vercel cron and posted to Slack.
+- **Ad platform connectors**: pull ad-level results from Meta and Google Ads into a dataset (credentials encrypted at rest).
+- **Exports, search and polish**: CSV and print-to-PDF exports, search and filters over all 537 requests, an A/B test gallery, dark mode, a mobile menu and a "How it works" page.
 
 | Home | Plan view |
 | --- | --- |
@@ -203,6 +203,14 @@ what-if scenario.
 .
 ├── api/
 │   └── index.py              FastAPI service over the agent and evaluator (Vercel Python function)
+├── server/                   product layer used by the API
+│   ├── insights.py           confidence ranges, budget curve, portfolio roll-up
+│   ├── ask.py                plain-English question parsing (Claude or rules)
+│   ├── uploads.py            CSV uploads -> agent dataset
+│   ├── accounts.py           reviews, comments, uploads, alerts, connections routes
+│   ├── auth.py / db.py       Supabase token check; SQLAlchemy storage (SQLite or Postgres)
+│   ├── alerts.py             alert rules and Slack webhooks
+│   └── connectors.py         Meta Marketing API and Google Ads API pulls
 ├── code/
 │   ├── agent/
 │   │   ├── tools.py          traced retrieval tools + DataStore
@@ -223,7 +231,8 @@ what-if scenario.
 ├── docs/images/              screenshots
 ├── tests/                    API tests
 ├── web/                      Next.js frontend
-│   ├── app/                  pages: /, /clients/[id], /cases/[id], /evaluation
+│   ├── app/                  pages: dashboard, requests, cases, clients, ask, compare, tests, upload, account, evaluation, about
+│   ├── e2e/                  Playwright smoke tests
 │   ├── components/           chart, what-if panel, plan details, media
 │   └── lib/api.ts            typed API client
 ├── output.csv                plans for the 500 scored requests
@@ -258,7 +267,7 @@ reruns free and identical.
 ```bash
 # terminal 1: API (repo root)
 pip install -r requirements.txt uvicorn
-uvicorn api.index:app --reload --port 8000     # interactive docs: http://127.0.0.1:8000/api/py/docs
+SPENDGUARD_DEV_AUTH=on uvicorn api.index:app --reload --port 8000   # docs: http://127.0.0.1:8000/api/py/docs
 
 # terminal 2: frontend
 cd web
@@ -292,29 +301,40 @@ SpendGuard deploys to [Vercel](https://vercel.com) as two projects from this one
    set `SPENDGUARD_API_URL=https://<api>.vercel.app`. The rewrite is fixed at build time,
    so redeploy the web project if the API URL changes.
 
-### Optional Claude explanations
+### Environment variables
 
-Off by default, so a public demo never spends API credit. Set these on the API project:
+Set these on the **API** project unless noted. Everything is optional: without them the
+app runs as a public demo with no accounts and no model calls.
 
-| Variable | Value |
+| Variable | Enables |
 | --- | --- |
-| `SPENDGUARD_WEB_LLM` | `on` |
-| `SPENDGUARD_ANTHROPIC_API_KEY` or `ANTHROPIC_API_KEY` | your key |
-| `SPENDGUARD_WEB_MODEL` | optional, default `claude-sonnet-5-5` |
-| `SPENDGUARD_WEB_LLM_PER_HOUR` | optional, default 30 calls per warm instance |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`) | Sign-in checks on the API |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (**web** project) | Sign-in in the browser |
+| `DATABASE_URL` | Supabase Postgres for reviews, comments, uploads, alerts and connections. Use the pooler connection string (port 6543). Without it a local SQLite file is used |
+| `SPENDGUARD_SECRET_KEY` | Encrypts ad-platform credentials (a Fernet key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) |
+| `CRON_SECRET` | Protects the daily alert check that Vercel Cron calls |
+| `SPENDGUARD_WEB_LLM=on` + `SPENDGUARD_ANTHROPIC_API_KEY` | Claude for reading questions and rewriting explanations (`SPENDGUARD_WEB_MODEL`, default `claude-sonnet-5-5`; `SPENDGUARD_WEB_LLM_PER_HOUR`, default 30) |
+| `META_GRAPH_VERSION`, `GOOGLE_ADS_API_VERSION` | Override the ad API versions (defaults `v24.0`, `v26`) |
+| `SPENDGUARD_DEV_AUTH=on` | Local development only: sign in with any email, no Supabase |
 
-More detail: [`web/README.md`](web/README.md).
+### Supabase setup
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. In *Project Settings → API*, copy the project URL and the publishable key into the variables above.
+3. In *Connect*, copy the **Transaction pooler** connection string into `DATABASE_URL`. Tables are created on first use.
+4. In *Authentication → URL Configuration*, add your web URL (and `http://localhost:3000`) as redirect URLs. Enable the GitHub provider if you want GitHub sign-in.
 
 ## Testing and CI
 
 ```bash
-python3 -m pytest -q tests                  # API tests
+python3 -m pytest -q tests                  # API, product and accounts tests
 cd web && npm run lint && npm run build     # frontend checks
+cd web && npm run e2e                       # Playwright end-to-end tests (starts both servers)
 ```
 
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the API
 tests, re-runs the agent on the 37 sample requests without any model calls and fails if
-any exact match is lost, and lints and builds the frontend.
+any exact match is lost, lints and builds the frontend, and runs the Playwright end-to-end tests.
 
 ## Design decisions and limits
 

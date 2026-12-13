@@ -50,7 +50,7 @@ export default function UploadPage() {
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">Plan your own client</h1>
         <p className="mt-1 max-w-3xl text-zinc-600">
-          Describe the client and paste results per ad and market. SpendGuard builds a dataset from them and runs the same planner and
+          Describe the client and paste results per ad and market. BudgetGuard builds a dataset from them and runs the same planner and
           evaluator used on the 30 demo clients. Nothing is stored unless you save it.
         </p>
       </div>
@@ -69,7 +69,7 @@ export default function UploadPage() {
         <p className="mb-2 text-xs text-zinc-500">
           Required columns: ad_id, market, platform, spend_usd, outcomes. Optional: guardrail_numerator and guardrail_denominator (for
           example returns and orders), max_spend_usd (room left in that market), ad_copy, cta, audience, channel, reported_on. Add
-          delivery_date (and delivery_end_date for a range): without it SpendGuard can&apos;t tell whether returns have had time to arrive, and holds
+          delivery_date (and delivery_end_date for a range): without it BudgetGuard can&apos;t tell whether returns have had time to arrive, and holds
           the money.
         </p>
         <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} spellCheck={false} className="w-full rounded-md border border-zinc-300 bg-white p-2 font-mono text-xs" />

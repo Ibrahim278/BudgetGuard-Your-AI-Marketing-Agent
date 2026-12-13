@@ -139,11 +139,11 @@ def to_pdf(data: dict, approval: str | None = None) -> bytes:
             story.append(P(f"and {len(refs) - 10} more records, listed in the app.", small))
     checks = (data.get("evaluation") or {}).get("checks") or []
     story += [Spacer(1, 8), P(f"Independent checks passed: {sum(1 for c in checks if c['ok'])} of {len(checks)}. Confidence reflects sample "
-                              "size only. Past results may not repeat at a higher spend. Prepared with SpendGuard.", small)]
+                              "size only. Past results may not repeat at a higher spend. Prepared with BudgetGuard.", small)]
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=40, rightMargin=40, topMargin=36, bottomMargin=30,
-                            title=f"{_latin(brand)} budget plan", author="SpendGuard")
+                            title=f"{_latin(brand)} budget plan", author="BudgetGuard")
     doc.build([KeepInFrame(doc.width, doc.height - 12, story, mode="shrink")])
     return buf.getvalue()
 

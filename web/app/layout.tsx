@@ -11,7 +11,7 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "SpendGuard · AI budget planner for ad campaigns",
+  title: "BudgetGuard · AI budget planner for ad campaigns",
   description:
     "An evidence-first agent that decides which ads to fund, where to run them and how to split the budget, without breaking client guardrails.",
 };
@@ -29,7 +29,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </Suspense>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
         <footer className="no-print border-t border-zinc-200 py-6 text-center text-xs text-zinc-500">
-          SpendGuard · evidence-first ad budget planning · every plan checked by an independent evaluator
+          BudgetGuard · evidence-first ad budget planning · every plan checked by an independent evaluator
         </footer>
         </AuthProvider>
       </body>

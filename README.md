@@ -1,7 +1,7 @@
-# SpendGuard
+# BudgetGuard
 
 What started as a Hackathon Prototype for the HackerRank Orchestrate has been built further with a frontend and backend.
-SpendGuard is now a full web product that decides where a marketing team's next dollar should go, shows the evidence
+BudgetGuard is now a full web product that decides where a marketing team's next dollar should go, shows the evidence
 behind every amount, and checks each plan with an independent evaluator before anyone acts on it.
 
 [![CI](https://github.com/Ibrahim278/Spendgaurd-Your-AI-Marketing-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Ibrahim278/Spendgaurd-Your-AI-Marketing-Agent/actions/workflows/ci.yml)
@@ -11,13 +11,13 @@ behind every amount, and checks each plan with an independent evaluator before a
 ![Supabase](https://img.shields.io/badge/Supabase-Auth%20%2B%20Postgres-3ECF8E?logo=supabase&logoColor=white)
 ![Claude](https://img.shields.io/badge/Claude-optional%20layer-D97757)
 
-![SpendGuard plan view with live what-if controls](docs/images/what-if.png)
+![BudgetGuard plan view with live what-if controls](docs/images/what-if.png)
 
 ## Contents
 
 - [From prototype to product](#from-prototype-to-product)
 - [The problem](#the-problem)
-- [What SpendGuard does](#what-spendguard-does)
+- [What BudgetGuard does](#what-budgetguard-does)
 - [Features](#features)
 - [Trust: how plans are checked](#trust-how-plans-are-checked)
 - [Architecture](#architecture)
@@ -53,9 +53,9 @@ Picking the ad with the best-looking number is easy and often wrong. The number 
 from a market the client can't run in, from a report published after the decision date, from a handful of lucky early
 orders, or from an ad that breaks the client's guardrail.
 
-## What SpendGuard does
+## What BudgetGuard does
 
-For each budget request, SpendGuard:
+For each budget request, BudgetGuard:
 
 1. **Retrieves** the client's brief, eligible markets, audiences and placements, spend caps, ad limits, delivery and
    outcome reports, guardrail reports, A/B tests, video segment metrics and the creatives, using only evidence published
@@ -99,7 +99,7 @@ can rewrite explanations, read plain-English questions and draft creative copy, 
   guardrail room, money held back or what still awaits a decision.
 
 ### Your own data
-- **Plan your own client**: upload a CSV of ads and results; SpendGuard builds a dataset and runs the same planner and
+- **Plan your own client**: upload a CSV of ads and results; BudgetGuard builds a dataset and runs the same planner and
   evaluator on it.
 - **Ad platform connectors** for Meta and Google Ads (credentials encrypted at rest). Google Ads signs in with a service
   account key or an OAuth refresh token; no developer token is needed since Google retired them in September 2026.
@@ -288,7 +288,7 @@ python3 code/evaluation/replay.py              # replay harness -> code/evaluati
 ## Configuration
 
 Set these on the **API** unless noted. All are optional: without them the app runs as a public demo with no accounts and
-no model calls.
+no model calls. The `SPENDGUARD_` prefix is the product's earlier name, kept so existing deployments keep working.
 
 | Variable | Enables |
 | --- | --- |
@@ -309,7 +309,7 @@ Generate a Fernet key with
 
 ## Deployment
 
-SpendGuard deploys to [Vercel](https://vercel.com) as two projects from this repository.
+BudgetGuard deploys to [Vercel](https://vercel.com) as two projects from this repository.
 
 1. **API**: import the repo with *Root Directory* at the repo root and the preset *Other*. [`vercel.json`](vercel.json)
    routes requests to `api/index.py`, bundles the agent, dataset and `server/`, and schedules the daily alert cron.
@@ -365,12 +365,12 @@ Playwright tests.
 - **Ranking check and the submission report.** The check runs in the web app and with `--risk`. The stored
   `evaluation.md` predates it and is left as submitted.
 - **Connectors untested on live accounts.** Meta and Google Ads calls are tested against recorded responses only.
-- **Decision support, not autopilot.** Plans are drafts for a person to approve; SpendGuard never moves money itself.
+- **Decision support, not autopilot.** Plans are drafts for a person to approve; BudgetGuard never moves money itself.
 - **Synthetic data.** The performance figures in `dataset/` are synthetic.
 
 ## Hackathon origin
 
-SpendGuard began as a submission to **HackerRank Orchestrate, December 2026: "Are the Campaigns Working?"**. The
+BudgetGuard began as a submission to **HackerRank Orchestrate, December 2026: "Are the Campaigns Working?"**. The
 challenge contract is kept in [`problem_statement.md`](problem_statement.md), with packaging notes in
 [`SUBMISSION.md`](SUBMISSION.md) and coding-agent logging rules in [`AGENTS.md`](AGENTS.md). The submitted
 [`output.csv`](output.csv) is unchanged, and the hackathon requests still run without the product's evidence rules so the

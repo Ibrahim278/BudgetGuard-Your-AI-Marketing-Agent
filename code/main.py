@@ -1,4 +1,4 @@
-"""Run the SpendGuard agent over a marketing request file and write output.csv.
+"""Run the BudgetGuard agent over a marketing request file and write output.csv.
 
 Usage:
     python3 code/main.py                       # scored run -> ./output.csv, traces in code/traces/

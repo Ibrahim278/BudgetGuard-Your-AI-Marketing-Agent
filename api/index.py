@@ -1,4 +1,4 @@
-"""SpendGuard web API.
+"""BudgetGuard web API.
 
 A thin FastAPI layer over the hackathon agent in code/agent. It imports the
 agent and evaluator read-only and never writes submission files, so the
@@ -53,7 +53,7 @@ def _load_evaluator():
     return mod
 
 
-app = FastAPI(title="SpendGuard API", version="0.1.0", docs_url="/api/py/docs", openapi_url="/api/py/openapi.json")
+app = FastAPI(title="BudgetGuard API", version="0.1.0", docs_url="/api/py/docs", openapi_url="/api/py/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 router = APIRouter(prefix="/api/py")
 

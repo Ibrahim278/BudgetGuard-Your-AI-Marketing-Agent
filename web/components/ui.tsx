@@ -48,6 +48,16 @@ export function Loading({ what = "Loading" }: { what?: string }) {
   return <div className="animate-pulse py-10 text-center text-sm text-zinc-500">{what}…</div>;
 }
 
+/** Shown when a signed-in request fails, so a page never sits on "Loading…" forever. */
+export function LoadError({ error }: { error: unknown }) {
+  const msg = String((error as Error)?.message ?? error);
+  return (
+    <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+      Couldn&apos;t load this: {msg}. {/^5\d\d$|database|reach/i.test(msg) ? "The server or database had a problem; try again shortly." : "Try signing out and in again."}
+    </p>
+  );
+}
+
 export function ErrorBox({ error }: { error: unknown }) {
   return (
     <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">

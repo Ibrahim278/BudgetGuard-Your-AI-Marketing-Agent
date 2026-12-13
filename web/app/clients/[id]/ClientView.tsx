@@ -57,14 +57,12 @@ export default function ClientView() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {data.ads.map((ad) => (
             <figure key={ad.ad_id} className="overflow-hidden rounded-lg border border-zinc-200">
-              {ad.media.length > 0 && (
-                <div className="aspect-square bg-zinc-100">
-                  <MediaCarousel items={ad.media} alt={ad.ad_copy} />
-                </div>
-              )}
+              <div className="aspect-square bg-zinc-100">
+                <MediaCarousel items={ad.media} alt={ad.ad_copy} />
+              </div>
               <figcaption className="space-y-1 p-3 text-sm">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs text-zinc-500">{ad.name || ad.ad_id}</span>
+                  <span className="font-mono text-xs text-zinc-500">{ad.ad_id}</span>
                   <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">{ad.cta}</span>
                 </div>
                 <p className="line-clamp-4 text-zinc-700">{ad.ad_copy}</p>

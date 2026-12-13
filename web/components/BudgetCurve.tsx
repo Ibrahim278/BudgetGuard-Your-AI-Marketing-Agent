@@ -1,91 +1,89 @@
 "use client";
-import { useState } from "react";
-import useSWR from "swr";
-import { money, send, type Curve, type PlanBody } from "@/lib/api";
-import { ErrorBox, Loading } from "@/components/ui";
+import { useEffect, useState } from "react";
+import { money, postCurve, type Curve, type PlanBody } from "@/lib/api";
 
-const W = 640, H = 220, L = 56, R = 16, T = 14, B = 34;
-
-function ticks(max: number, n = 4) {
-  if (max <= 0) return [0];
-  const raw = max / n;
-  const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)!;
-  return Array.from({ length: Math.floor(max / step + 1e-9) + 1 }, (_, i) => +(i * step).toFixed(6));
-}
-
-/** Expected result against budget, with a crosshair. One series, so no legend. */
+/** Funded spend against budget: where the line flattens, extra money has nowhere supported to go. */
 export function BudgetCurve({ body }: { body: PlanBody }) {
-  const { data, error } = useSWR<Curve>(["curve", body.case_id, body.budget_usd, body.secondary_limit_pct, body.as_of], () => send<Curve>("POST", "curve", body), {
-    keepPreviousData: true,
-  });
-  const [at, setAt] = useState<number | null>(null);
-  const [table, setTable] = useState(false);
-  if (error) return <ErrorBox error={error} />;
-  if (!data) return <Loading what="Calculating" />;
+  const [curve, setCurve] = useState<Curve | null>(null);
+  const [err, setErr] = useState("");
+  const [hover, setHover] = useState<number | null>(null);
+  const key = JSON.stringify(body);
+  useEffect(() => {
+    let live = true;
+    postCurve({ ...body, points: 32 })
+      .then((c) => live && setCurve(c))
+      .catch((e) => live && setErr(String(e.message)));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 
-  const pts = data.points;
-  const xMax = pts[pts.length - 1].budget;
-  const yMax = Math.max(...pts.map((p) => p.result));
-  if (yMax <= 0) return <p className="text-sm text-zinc-600">Nothing qualifies for funding at any budget under these conditions.</p>;
-  const x = (v: number) => L + (v / xMax) * (W - L - R);
-  const y = (v: number) => H - B - (v / (yMax * 1.05)) * (H - T - B);
-  const fmt = (v: number) => (data.is_money ? money(v, 0) : v.toLocaleString("en-US", { maximumFractionDigits: 1 }));
-  const here = pts.reduce((a, p) => (Math.abs(p.budget - data.budget) < Math.abs(a.budget - data.budget) ? p : a));
-  const shown = at == null ? here : pts[at];
-  const capacity = data.capacity != null && data.capacity <= xMax ? data.capacity : null;
-  const summary =
-    data.capacity == null
-      ? "The best option has no spend cap, so this line never flattens. In practice costs usually rise as spend grows."
-      : data.budget >= data.capacity
-        ? `The plan can use ${money(data.capacity, 2)}. Budget beyond that stays unallocated.`
-        : `More budget keeps helping up to ${money(data.capacity, 2)}. After that every qualifying option is full.`;
+  if (err) return <p className="text-sm text-red-700">{err}</p>;
+  if (!curve) return <div className="h-48 animate-pulse rounded bg-zinc-50" />;
+
+  const W = 960, H = 260, L = 56, R = 12, T = 14, B = 28;
+  const xs = curve.points.map((p) => p.budget_usd);
+  const xMax = Math.max(...xs, 1);
+  const yMax = Math.max(...curve.points.map((p) => p.funded_usd), 1) * 1.1;
+  const x = (v: number) => L + ((W - L - R) * v) / xMax;
+  const y = (v: number) => H - B - ((H - T - B) * v) / yMax;
+  const line = curve.points.map((p, i) => `${i ? "L" : "M"}${x(p.budget_usd).toFixed(1)},${y(p.funded_usd).toFixed(1)}`).join(" ");
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * xMax);
+  const yt = [0, 0.5, 1].map((f) => (f * yMax) / 1.1);
+  const h = hover != null ? curve.points[hover] : null;
 
   return (
-    <div>
-      <p className="mb-2 text-sm">{summary}</p>
-      {table ? (
-        <div className="max-h-64 overflow-y-auto">
-          <table className="w-full text-sm tabular-nums">
-            <thead className="text-left text-xs text-zinc-500"><tr><th>Budget</th><th>Used</th><th>Expected {data.unit}</th></tr></thead>
-            <tbody>{pts.map((p) => <tr key={p.budget}><td>{money(p.budget, 2)}</td><td>{money(p.funded, 2)}</td><td>{fmt(p.result)}</td></tr>)}</tbody>
-          </table>
-        </div>
-      ) : (
-        <svg
-          viewBox={`0 0 ${W} ${H}`}
-          className="w-full touch-pan-y select-none"
-          role="img"
-          aria-label={`Expected ${data.unit} by budget. ${summary}`}
-          onPointerLeave={() => setAt(null)}
-          onPointerMove={(e) => {
-            const box = e.currentTarget.getBoundingClientRect();
-            const v = (((e.clientX - box.left) / box.width) * W - L) / (W - L - R) * xMax;
-            setAt(pts.reduce((best, p, i) => (Math.abs(p.budget - v) < Math.abs(pts[best].budget - v) ? i : best), 0));
-          }}
-        >
-          {ticks(yMax).map((t) => (
-            <g key={t}>
-              <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#e4e4e7" />
-              <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--text-secondary)">{fmt(t)}</text>
-            </g>
-          ))}
-          {ticks(xMax).map((t) => (
-            <text key={t} x={x(t)} y={H - B + 18} textAnchor="middle" fontSize="11" fill="var(--text-secondary)">{money(t)}</text>
-          ))}
-          {capacity != null && <line x1={x(capacity)} x2={x(capacity)} y1={T} y2={H - B} stroke="#a1a1aa" strokeDasharray="3 3" />}
-          <polyline fill="none" stroke="var(--series-1)" strokeWidth="2" strokeLinejoin="round" points={pts.map((p) => `${x(p.budget)},${y(p.result)}`).join(" ")} />
-          {at != null && <line x1={x(shown.budget)} x2={x(shown.budget)} y1={T} y2={H - B} stroke="#71717a" />}
-          <circle cx={x(shown.budget)} cy={y(shown.result)} r="5" fill="var(--series-1)" stroke="#fff" strokeWidth="2" />
-        </svg>
-      )}
-      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2 text-sm">
-        <span className="tabular-nums">
-          {at == null ? "This plan: " : ""}{money(shown.budget, 2)} budget, about <b>{fmt(shown.result)}</b> {data.unit}
+    <figure>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full"
+        role="img"
+        aria-label="Funded spend as the budget grows"
+        onMouseLeave={() => setHover(null)}
+        onMouseMove={(e) => {
+          const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+          const vx = ((e.clientX - r.left) / r.width) * W;
+          let best = 0;
+          curve.points.forEach((p, i) => {
+            if (Math.abs(x(p.budget_usd) - vx) < Math.abs(x(curve.points[best].budget_usd) - vx)) best = i;
+          });
+          setHover(best);
+        }}
+      >
+        {yt.map((v) => (
+          <g key={v}>
+            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="currentColor" className="text-zinc-200" strokeWidth={1} />
+            <text x={L - 6} y={y(v) + 4} textAnchor="end" className="fill-zinc-500 text-[11px]">{money(v)}</text>
+          </g>
+        ))}
+        {ticks.map((v) => (
+          <text key={v} x={x(v)} y={H - 8} textAnchor="middle" className="fill-zinc-500 text-[11px]">{money(v)}</text>
+        ))}
+        <line x1={x(0)} y1={y(0)} x2={x(Math.min(xMax, yMax / 1.1))} y2={y(Math.min(xMax, yMax / 1.1))} stroke="currentColor" className="text-zinc-300" strokeDasharray="4 4" />
+        <line x1={x(curve.budget_usd)} x2={x(curve.budget_usd)} y1={T} y2={H - B} stroke="currentColor" className="text-zinc-400" strokeDasharray="2 3" />
+        <text x={x(curve.budget_usd) + 4} y={T + 10} className="fill-zinc-500 text-[11px]">current budget</text>
+        <path d={line} fill="none" stroke="var(--series-1)" strokeWidth={2} />
+        {curve.saturation_budget_usd != null && (
+          <circle cx={x(curve.saturation_budget_usd)} cy={y(curve.points.at(-1)!.funded_usd)} r={4} fill="var(--series-1)" stroke="var(--surface-1)" strokeWidth={2} />
+        )}
+        {h && (
+          <g>
+            <line x1={x(h.budget_usd)} x2={x(h.budget_usd)} y1={T} y2={H - B} stroke="currentColor" className="text-zinc-400" />
+            <circle cx={x(h.budget_usd)} cy={y(h.funded_usd)} r={4} fill="var(--series-1)" stroke="var(--surface-1)" strokeWidth={2} />
+          </g>
+        )}
+      </svg>
+      <figcaption className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-zinc-500">
+        <span>
+          {h
+            ? `Budget ${money(h.budget_usd)}: funds ${money(h.funded_usd)}, about ${h.expected_outcomes} outcomes${h.expected_value_usd ? `, ${money(h.expected_value_usd)} value` : ""}`
+            : "Hover to read a point. The dashed diagonal is where every dollar would be used."}
         </span>
-        <button className="text-brand hover:underline" onClick={() => setTable((v) => !v)}>{table ? "Show chart" : "Show table"}</button>
-      </div>
-      <p className="mt-1 text-xs text-zinc-500">A projection that assumes each option repeats its past cost per result.</p>
-    </div>
+        {curve.saturation_budget_usd != null && (
+          <span>Extra money stops helping at about <b className="text-zinc-700">{money(curve.saturation_budget_usd)}</b> ({money(curve.points.at(-1)!.funded_usd)} fundable).</span>
+        )}
+      </figcaption>
+    </figure>
   );
 }

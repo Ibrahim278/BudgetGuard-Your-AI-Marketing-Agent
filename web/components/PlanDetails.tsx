@@ -2,7 +2,8 @@
 import { useState } from "react";
 import type { Comparison, DecisionMetric, PlanBody, PlanResponse } from "@/lib/api";
 import { money, postExplain, useHealth, words } from "@/lib/api";
-import { Badge, ConfidenceBadge, Section } from "@/components/ui";
+import { Badge, Section } from "@/components/ui";
+import { TraceReplay } from "@/components/TraceReplay";
 
 function fmtPrimary(m: DecisionMetric) {
   const p = m.primary;
@@ -13,7 +14,6 @@ function fmtPrimary(m: DecisionMetric) {
 function Candidates({ data }: { data: PlanResponse }) {
   const funded = new Set(data.plan.allocations_json.map((a) => `${a.ad_variant_id}|${a.scope.scope_id}`));
   const rows = data.plan.decision_metrics_json;
-  const confidence = new Map(data.confidence.map((c) => [`${c.ad_id}|${c.scope_id}`, c]));
   if (!rows.length) return <p className="text-sm text-zinc-500">No candidate metrics for this request.</p>;
   return (
     <div className="overflow-x-auto">
@@ -35,20 +35,15 @@ function Candidates({ data }: { data: PlanResponse }) {
             const s = data.scopes[m.scope.scope_id];
             const isFunded = funded.has(`${m.ad_variant_id}|${m.scope.scope_id}`);
             const sec = m.secondary;
-            const conf = confidence.get(`${m.ad_variant_id}|${m.scope.scope_id}`);
-            const name = data.ads[m.ad_variant_id]?.name;
             return (
               <tr key={i} className={isFunded ? "bg-blue-50/50" : ""}>
-                <td className="py-2 pr-3">
-                  {name && <div>{name}</div>}
-                  <div className="font-mono text-xs">{m.ad_variant_id}</div>
-                </td>
+                <td className="py-2 pr-3 font-mono text-xs">{m.ad_variant_id}</td>
                 <td className="pr-3">
                   <div>{s ? s.region || s.country : m.scope.scope_id}</div>
                   <div className="text-xs text-zinc-500">{s && `${s.platform} · ${s.os} · ${s.language}`}</div>
                 </td>
                 <td className="pr-3 text-right tabular-nums">{money(m.spend_usd, 2)}</td>
-                <td className="pr-3 text-right tabular-nums">{m.qualifying_outcomes ?? "n/a"}</td>
+                <td className="pr-3 text-right tabular-nums">{m.qualifying_outcomes}</td>
                 <td className="pr-3 text-right tabular-nums">
                   {fmtPrimary(m)}
                   {m.primary.status !== "confirmed" && (
@@ -64,27 +59,31 @@ function Candidates({ data }: { data: PlanResponse }) {
                     {sec.meets_limit == null && <span className="text-zinc-500">– not settled</span>}
                   </div>
                 </td>
-                <td className="max-w-56 pr-3 text-xs">
-                  {conf ? (
-                    <>
-                      <ConfidenceBadge level={conf.level} />
-                      <div className="mt-1 text-zinc-500">
-                        True rate likely {conf.rate_low}% to {conf.rate_high}%
-                        {conf.level !== "high" && `. ${conf.note[0].toUpperCase()}${conf.note.slice(1)}.`}
-                      </div>
-                    </>
-                  ) : (
-                    <span className="text-zinc-500">No settled numbers</span>
-                  )}
+                <td className="pr-3 text-xs">
+                  <ConfidenceCell c={data.confidence?.[`${m.ad_variant_id}|${m.scope.scope_id}`]} />
                 </td>
                 <td className="text-xs">
-                  {isFunded ? <span className="font-medium text-brand">Funded</span> : <span className="text-zinc-500">{m.excluded_because?.length ? m.excluded_because.map(words).join("; ") : "Ranked behind"}</span>}
+                  {isFunded ? <span className="font-medium text-brand">Funded</span> : <span className="text-zinc-500">{m.excluded_because ? [m.excluded_because].flat().join("; ") : "Ranked behind"}</span>}
                 </td>
               </tr>
             );
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function ConfidenceCell({ c }: { c?: PlanResponse["confidence"][string] }) {
+  if (!c) return <span className="text-zinc-400">n/a</span>;
+  const cls = c.level === "high" ? "text-green-700" : c.level === "medium" ? "text-amber-700" : "text-red-700";
+  return (
+    <div title={c.flags.join("\n") || "Large enough sample; the range stays on one side of the limit."}>
+      <span className={`font-medium ${cls}`}>{c.level === "high" ? "● high" : c.level === "medium" ? "◐ medium" : "○ low"}</span>
+      {c.secondary_ci && <div className="text-zinc-500">95%: {c.secondary_ci[0]}–{c.secondary_ci[1]}%</div>}
+      {c.flags.length > 0 && (
+        <div className="max-w-48 text-zinc-500">{c.flags[0].includes("straddles") ? "range crosses the limit" : c.flags[0]}</div>
+      )}
     </div>
   );
 }
@@ -172,11 +171,8 @@ export function PlanDetails({ data, submitted }: { data: PlanResponse; submitted
         {liveText && <p className="mt-2 text-xs text-zinc-500">{liveText.note}</p>}
       </Section>
 
-      <Section title="Options considered">
+      <Section title="Options considered" aside={<span className="text-xs text-zinc-500">Confidence uses a 95% range on the guardrail rate and the outcome count</span>}>
         <Candidates data={data} />
-        <p className="mt-3 text-xs text-zinc-500">
-          Confidence reflects sample size only: ranges are 95% intervals. It is a warning and does not change the budget split.
-        </p>
       </Section>
 
       {(plan.comparisons_json.length > 0 || plan.creative_recommendations_json.length > 0) && (
@@ -240,14 +236,7 @@ export function PlanDetails({ data, submitted }: { data: PlanResponse; submitted
               ))}
             </ul>
           ) : (
-            <ol className="max-h-96 space-y-1 overflow-y-auto font-mono text-xs">
-              {data.trace.tool_calls.map((t, i) => (
-                <li key={i} className="rounded bg-zinc-50 px-2 py-1">
-                  <span className="text-zinc-400">{i + 1}.</span> <b>{t.tool}</b>({Object.values(t.args).join(", ")})
-                  <span className="text-zinc-500"> → {t.returned.length} records{t.note ? ` · ${t.note}` : ""}</span>
-                </li>
-              ))}
-            </ol>
+            <TraceReplay trace={data.trace} />
           )}
         </Section>
       </div>

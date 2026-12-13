@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   color-scheme: light;
@@ -22,34 +23,77 @@
   --font-mono: var(--font-geist-mono);
 }
 
+
+/* Dark mode: remap the palette once instead of adding dark: variants everywhere. */
+.dark {
+  color-scheme: dark;
+  --background: #0f0f11;
+  --foreground: #efefef;
+  --surface-1: #18181b;
+  --text-secondary: #9c9c9c;
+  --series-1: #338ced;
+  --neutral-fill: #52525b;
+  --color-white: #18181b;
+  --color-black: #fff;
+  --color-zinc-50: oklch(21% 0.006 285.885);
+  --color-zinc-100: oklch(27.4% 0.006 286.033);
+  --color-zinc-200: oklch(32% 0.01 285.8);
+  --color-zinc-300: oklch(40% 0.013 285.805);
+  --color-zinc-400: oklch(55.2% 0.016 285.938);
+  --color-zinc-500: oklch(68% 0.015 286.067);
+  --color-zinc-600: oklch(78% 0.006 286.286);
+  --color-zinc-700: oklch(86% 0.004 286.32);
+  --color-zinc-800: oklch(92% 0.001 286.375);
+  --color-zinc-900: oklch(96% 0 none);
+  --color-zinc-950: oklch(98.5% 0 none);
+  --color-blue-50: oklch(26% 0.060 259);
+  --color-blue-100: oklch(30% 0.072 259);
+  --color-blue-200: oklch(38% 0.084 259);
+  --color-blue-700: oklch(78% 0.120 259);
+  --color-blue-800: oklch(84% 0.096 259);
+  --color-blue-900: oklch(90% 0.072 259);
+  --color-green-50: oklch(26% 0.045 152);
+  --color-green-100: oklch(30% 0.054 152);
+  --color-green-200: oklch(38% 0.063 152);
+  --color-green-700: oklch(78% 0.090 152);
+  --color-green-800: oklch(84% 0.072 152);
+  --color-green-900: oklch(90% 0.054 152);
+  --color-red-50: oklch(26% 0.060 25);
+  --color-red-100: oklch(30% 0.072 25);
+  --color-red-200: oklch(38% 0.084 25);
+  --color-red-700: oklch(78% 0.120 25);
+  --color-red-800: oklch(84% 0.096 25);
+  --color-red-900: oklch(90% 0.072 25);
+  --color-amber-50: oklch(26% 0.050 70);
+  --color-amber-100: oklch(30% 0.060 70);
+  --color-amber-200: oklch(38% 0.070 70);
+  --color-amber-700: oklch(78% 0.100 70);
+  --color-amber-800: oklch(84% 0.080 70);
+  --color-amber-900: oklch(90% 0.060 70);
+  --color-violet-50: oklch(26% 0.070 293);
+  --color-violet-100: oklch(30% 0.084 293);
+  --color-violet-200: oklch(38% 0.098 293);
+  --color-violet-700: oklch(78% 0.140 293);
+  --color-violet-800: oklch(84% 0.112 293);
+  --color-violet-900: oklch(90% 0.084 293);
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
 }
 
-@layer components {
 .card {
   @apply rounded-xl border border-zinc-200 bg-white p-5 shadow-sm;
 }
 
-.field {
-  @apply mt-1 block w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm;
+@media print {
+  header, footer, .no-print { display: none !important; }
+  body { background: #fff; }
+  .card { box-shadow: none; break-inside: avoid; }
 }
 
-.btn {
-  @apply inline-flex items-center justify-center rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium enabled:hover:bg-zinc-50 disabled:opacity-40;
-}
-
-a.btn {
-  @apply hover:bg-zinc-50;
-}
-
-.btn-primary {
-  @apply inline-flex items-center justify-center rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white enabled:hover:opacity-90 disabled:opacity-40;
-}
-}
-
-:focus-visible {
-  outline: 2px solid var(--series-1);
-  outline-offset: 2px;
+@keyframes fadein {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
 }

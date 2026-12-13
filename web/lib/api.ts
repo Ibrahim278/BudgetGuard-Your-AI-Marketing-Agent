@@ -24,7 +24,6 @@ export type Ad = {
   media: string[];
   ad_source: string;
   brand: string;
-  name?: string | null;
 };
 
 export type CaseSummary = {
@@ -38,7 +37,7 @@ export type CaseSummary = {
   secondary_metric: string;
   secondary_operator: string;
   secondary_limit_pct: string;
-  split: "test" | "sample" | "custom";
+  split: "test" | "sample";
 };
 
 export type ClientDetail = Client & { text: string; ads: Ad[]; cases: CaseSummary[] };
@@ -64,8 +63,8 @@ export type DecisionMetric = {
   ad_variant_id: string;
   scope: { scope_id: string };
   spend_usd: number;
-  qualifying_outcomes: number | null;
-  excluded_because?: string[];
+  qualifying_outcomes: number;
+  excluded_because?: string | string[];
   unit_value_usd?: number;
   primary: { name: string; value: number | null; unit: string; status: string };
   secondary: {
@@ -121,123 +120,26 @@ export type PlanResponse = {
   ads: Record<string, Ad>;
   plan: Plan;
   trace: { tool_calls: { tool: string; args: Record<string, unknown>; returned: string[]; note: string }[] };
-  confidence: Confidence[];
   evaluation: { verdict: string; checks: Check[] };
+  confidence: Record<string, Confidence>;
+  expected: { expected_outcomes: number; expected_value_usd: number };
+  evidence?: Record<string, Evidence>;
 };
 
-type Option = { ad_id: string; ad_name: string | null; scope_id: string; market: string; platform: string };
-
-export type Confidence = Option & {
+export type Evidence = {
   funded: boolean;
-  level: "high" | "medium" | "low";
-  limit_side: "inside" | "outside" | "unclear";
-  rate_low: number;
-  rate_high: number;
-  cost_low: number;
-  cost_high: number | null;
-  outcomes: number;
-  note: string;
+  cutoff: string;
+  settled_outcomes: number | null;
+  outcome_status: string;
+  guardrail_status: string | null;
+  deliveries_from: string | null;
+  deliveries_to: string | null;
+  outcomes_reported_on: string | null;
+  guardrail_reported_on: string | null;
+  guardrail_window_days: number | null;
+  fresh: boolean;
+  issues: string[];
 };
-
-export type Overrides = { budget_usd?: number; secondary_limit_pct?: number; as_of?: string };
-
-export type Curve = {
-  points: { budget: number; result: number; funded: number; options: number }[];
-  budget: number;
-  capacity: number | null;
-  unit: string;
-  is_money: boolean;
-};
-
-export type Closest = Option & { rate: number; limit: number; operator: string; metric: string; gap_points: number; room_share: number };
-
-export type ScenarioResult = {
-  name: string;
-  overrides: Overrides;
-  budget_usd: number;
-  secondary_limit_pct: number;
-  as_of: string;
-  funded_usd: number;
-  unallocated_usd: number;
-  projected: number;
-  closest: Closest | null;
-  low_confidence: number;
-  allocations: (Option & { amount: number; limited_by: string | null })[];
-  changes: (Option & { before: number; after: number; reason: string })[];
-};
-export type CompareResponse = { scenarios: ScenarioResult[]; is_money: boolean; unit: string };
-
-export type PortfolioRow = {
-  campaign_id: string;
-  brand: string;
-  title: string;
-  case_id: string;
-  as_of: string;
-  deadline: string | null;
-  requests: number;
-  budget_usd: number;
-  funded_usd: number;
-  unallocated_usd: number;
-  funded_options: number;
-  closest: Closest | null;
-  pending: (Option & { waiting_for: string; metric: string; due: string | null })[];
-  low_confidence: number;
-};
-export type Portfolio = { rule: string; own: PortfolioRow[]; demo: PortfolioRow[] };
-
-export type Me = {
-  user: { id: number; name: string; email: string; role: "owner" | "member" } | null;
-  workspace?: string;
-  unread_alerts?: number;
-};
-
-export type SavedScenario = { id: number; case_id: string; name: string; overrides: Overrides; created_at: string };
-
-export type ActivityItem = {
-  id: number;
-  case_id: string;
-  kind: "approved" | "rejected" | "comment";
-  note: string;
-  user_name: string;
-  overrides: Overrides;
-  snapshot: {
-    budget_usd: number;
-    unallocated_usd: number;
-    as_of: string;
-    limit_pct: number;
-    allocations: { ad_id: string; ad_name: string | null; scope_id: string; market: string; amount: number }[];
-  };
-  created_at: string;
-};
-
-export type ClientSettings = {
-  brand: string;
-  goal: string;
-  question: string;
-  budget_usd: number;
-  testing_allowance_usd: number;
-  objective: string;
-  outcome: string;
-  outcome_value_usd: number | null;
-  limit_metric: string;
-  limit_operator: string;
-  limit_pct: number;
-  as_of: string | null;
-  decision_deadline: string | null;
-};
-export type OwnClient = { id: number; campaign_id: string; settings: ClientSettings; row_count: number; pending: number; updated_at: string };
-
-export type Connection = {
-  id: number;
-  client_id: number;
-  provider: "meta" | "google" | "simulated";
-  config: Record<string, string | number>;
-  last_sync_at: string | null;
-  last_result: string;
-  last_ok: boolean;
-};
-
-export type AlertItem = { id: number; kind: string; title: string; body: string; case_id: string; created_at: string; read: boolean };
 
 export type EvaluationSummary = {
   cases: number;
@@ -247,52 +149,36 @@ export type EvaluationSummary = {
   per_case: { case_id: string; verdict: string; failed: string[] }[];
 };
 
-/** Carries the HTTP status and, for imports, the list of problems found. */
-export class ApiError extends Error {
-  constructor(message: string, public status: number, public problems: string[] = []) {
-    super(message);
-  }
+export async function fetcher<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return res.json();
 }
 
-async function read<T>(res: Response): Promise<T> {
-  if (res.ok) return res.json();
-  const detail = (await res.json().catch(() => null))?.detail;
-  if (detail?.problems) throw new ApiError("The file needs a few fixes.", res.status, detail.problems);
-  // FastAPI reports invalid fields as a list
-  if (Array.isArray(detail))
-    throw new ApiError(
-      detail.map((d: { loc: string[]; msg: string }) => {
-        const field = words(String(d.loc[d.loc.length - 1] ?? ""));
-        const msg = d.msg.replace(/^Value error, /, "");
-        return field && field !== "body" ? `${field}: ${msg}` : msg;
-      }).join(". "),
-      res.status,
-    );
-  throw new ApiError(typeof detail === "string" ? detail : `The server returned an error (${res.status}).`, res.status);
-}
-
-export const fetcher = async <T>(url: string): Promise<T> => read<T>(await fetch(url));
-
-export async function send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
-  return read<T>(
-    await fetch(`/api/py/${path}`, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    }),
-  );
-}
-
-export type PlanBody = { case_id: string; budget_usd?: number; secondary_limit_pct?: number; as_of?: string };
+export type PlanBody = { case_id: string; budget_usd?: number; secondary_limit_pct?: number; as_of?: string; evidence_guard?: boolean };
 export type Health = { ok: boolean; llm: { enabled: boolean; model: string | null } };
 export const useHealth = () => useSWR<Health>("/api/py/health", fetcher);
 
-export const postExplain = (body: PlanBody) => send<PlanResponse & { llm: { model: string; cost_usd: number } }>("POST", "explain", body);
-export const postPlan = (body: PlanBody) => send<PlanResponse>("POST", "plan", body);
+export async function postExplain(body: PlanBody): Promise<PlanResponse & { llm: { model: string; cost_usd: number } }> {
+  const res = await fetch("/api/py/explain", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? `${res.status}`);
+  return res.json();
+}
 
-export const useMe = () => useSWR<Me>("/api/py/me", fetcher);
-/** Signed-in data: pass the user so nothing is requested for visitors. */
-export const usePrivate = <T>(path: string, on: boolean) => useSWR<T>(on ? `/api/py/${path}` : null, fetcher);
+export async function postPlan(body: PlanBody): Promise<PlanResponse> {
+  const res = await fetch("/api/py/plan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return res.json();
+}
+
 export const useClients = () => useSWR<Client[]>("/api/py/clients", fetcher);
 export const useClient = (id: string) => useSWR<ClientDetail>(`/api/py/clients/${id}`, fetcher);
 export const useEvaluation = () => useSWR<EvaluationSummary>("/api/py/evaluation", fetcher);
@@ -311,28 +197,95 @@ export function money(x: number | null | undefined, digits = 0) {
   });
 }
 
-export const optionName = (o: { ad_id: string; ad_name?: string | null }) => o.ad_name || o.ad_id;
-
-export function when(iso: string | null) {
-  return iso ? new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) : "never";
-}
-
-export function scenarioQuery(o: Overrides) {
-  const q = new URLSearchParams();
-  if (o.budget_usd != null) q.set("budget_usd", String(o.budget_usd));
-  if (o.secondary_limit_pct != null) q.set("secondary_limit_pct", String(o.secondary_limit_pct));
-  if (o.as_of) q.set("as_of", o.as_of);
-  const s = q.toString();
-  return s ? `?${s}` : "";
-}
-
-export function describeScenario(o: Overrides) {
-  const bits = [
-    o.budget_usd != null && `${money(o.budget_usd, 2)} budget`,
-    o.secondary_limit_pct != null && `${o.secondary_limit_pct}% limit`,
-    o.as_of && `evidence to ${o.as_of}`,
-  ].filter(Boolean);
-  return bits.join(", ") || "as requested";
-}
-
 export const words = (s: string | null | undefined) => (s ?? "").replace(/_/g, " ");
+
+// ---- product endpoints -------------------------------------------------------
+export type Confidence = { secondary_ci: [number, number] | null; outcomes: number; flags: string[]; level: "high" | "medium" | "low" };
+
+export type PortfolioRow = {
+  campaign_id: string;
+  brand: string;
+  case_id: string;
+  as_of: string;
+  objective: string;
+  secondary_metric: string;
+  secondary_operator: string;
+  secondary_limit_pct: string;
+  budget_usd: number;
+  funded_usd: number;
+  unallocated_usd: number;
+  min_cushion_pts: number | null;
+  pending_results: number;
+  exclusions: Record<string, number>;
+  verdict: string;
+  funded_ads: string[];
+  expected_outcomes: number;
+  expected_value_usd: number;
+};
+
+export type Portfolio = {
+  rule: string;
+  totals: { clients: number; budget_usd: number; funded_usd: number; unallocated_usd: number; pending_results: number; expected_outcomes: number };
+  top_exclusions: [string, number][];
+  closest_to_limit: PortfolioRow[];
+  clients: PortfolioRow[];
+};
+
+export type CurvePoint = { budget_usd: number; funded_usd: number; unallocated_usd: number; expected_outcomes: number; expected_value_usd: number };
+export type Curve = { case_id: string; budget_usd: number; points: CurvePoint[]; saturation_budget_usd: number | null };
+
+export type AbArm = {
+  arm_id: string;
+  ads: string[];
+  spend: number;
+  outcomes: number | null;
+  cpo: number | null;
+  secondary_rate: number | null;
+  meets_limit: boolean | null;
+  pending: string[];
+  ad: Ad | null;
+};
+export type AbTest = {
+  comparison_id: string;
+  campaign_id: string;
+  brand: string;
+  market: string;
+  platform: string;
+  success_event: string;
+  secondary_metric: string;
+  secondary_operator: string;
+  secondary_limit_pct: string;
+  varied: string[];
+  held_fixed: string[];
+  isolated: boolean;
+  randomized: boolean;
+  reported_on: string;
+  arms: AbArm[];
+  winner: string | null;
+  cost_change_pct: number | null;
+};
+
+export type CaseRow = CaseSummary & { brand: string | null; verdict: string | null };
+
+export const usePortfolio = () => useSWR<Portfolio>("/api/py/portfolio", fetcher);
+export const useCases = () => useSWR<CaseRow[]>("/api/py/cases", fetcher);
+export const useAbTests = () => useSWR<AbTest[]>("/api/py/ab-tests", fetcher);
+
+async function postJson<T>(url: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? `${res.status}`);
+  return res.json();
+}
+
+export const postCurve = (body: PlanBody & { points?: number }) => postJson<Curve>("/api/py/curve", body);
+export { postJson };
+
+export type AskResponse = PlanResponse & {
+  ask: {
+    parser: "claude" | "rules";
+    based_on: string;
+    original_question: string;
+    parsed: { campaign_id: string; budget_usd: number | null; secondary_limit_pct: number | null; as_of: string | null; restated_question: string; notes: string };
+  };
+};
+export const postAsk = (body: { question: string; campaign_id?: string }) => postJson<AskResponse>("/api/py/ask", body);

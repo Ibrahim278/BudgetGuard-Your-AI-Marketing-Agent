@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import type { Ad, Allocation, Scope } from "@/lib/api";
+import type { Allocation, Scope } from "@/lib/api";
 import { money } from "@/lib/api";
 
 /** Budget split: one horizontal bar per funded ad and market, plus the unallocated remainder. */
@@ -9,9 +9,7 @@ export function AllocationChart({
   unallocated,
   budget,
   scopes,
-  ads,
 }: {
-  ads: Record<string, Ad>;
   allocations: Allocation[];
   unallocated: number;
   budget: number;
@@ -22,7 +20,7 @@ export function AllocationChart({
     ...allocations.map((a) => {
       const s = scopes[a.scope.scope_id];
       return {
-        label: ads[a.ad_variant_id]?.name || a.ad_variant_id,
+        label: a.ad_variant_id,
         sub: s ? `${s.region || s.country} · ${s.platform}` : a.scope.scope_id,
         value: a.allocation_usd,
         funded: true,
@@ -47,7 +45,7 @@ export function AllocationChart({
             onMouseLeave={() => setHover(null)}
           >
             <div className="min-w-0">
-              <div className="truncate text-xs font-medium" title={r.label}>{r.label}</div>
+              <div className="font-mono text-xs">{r.label}</div>
               <div className="truncate text-xs text-zinc-500">{r.sub}</div>
             </div>
             <div className="h-6 rounded-r bg-zinc-50">
@@ -62,7 +60,7 @@ export function AllocationChart({
             </div>
             <div className="text-right font-medium tabular-nums">{money(r.value, 2)}</div>
             {hover === i && r.tip && (
-              <div className="pointer-events-none absolute left-36 top-7 z-10 max-w-sm rounded-md bg-zinc-900 px-2 py-1 text-xs text-white shadow">
+              <div className="pointer-events-none absolute left-36 top-7 z-10 max-w-sm rounded-md bg-[#18181b] px-2 py-1 text-xs text-[#fff] shadow">
                 {r.tip}
               </div>
             )}

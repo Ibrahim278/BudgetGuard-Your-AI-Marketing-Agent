@@ -147,6 +147,13 @@ def _limit_for(limits: list[dict], ad_id: str, as_of: str) -> tuple[float | None
     return cur["max_spend_usd"], cur["remaining_capacity"], [cur["limit_id"]]
 
 
+def poisson_lower(n: int, z: float = 1.96) -> float:
+    """One-sided lower bound on a Poisson count (Wilson-Hilferty), ~97.5% for z=1.96. 0 for n=0."""
+    if n <= 0:
+        return 0.0
+    return max(0.0, n * (1 - 1 / (9 * n) - z / (3 * math.sqrt(n))) ** 3)
+
+
 class Planner:
     def __init__(self, tools: Tools, req: dict):
         self.t = tools
@@ -161,8 +168,10 @@ class Planner:
         self.terms = parse_request_terms(req)
         self.value = float(req["outcome_value_usd"]) if req.get("outcome_value_usd") else None
         self.incentive = float(req["incentive_cost_usd"]) if req.get("incentive_cost_usd") else 0.0
-        # Optional product rule (never set on HackerRank requests): an ad with fewer than
-        # min_outcomes confirmed outcomes may take at most max_share of the budget.
+        # Optional product rules (never set on HackerRank requests):
+        # - an ad with n confirmed outcomes may take at most n / full_outcomes of the budget,
+        #   so the cap grows with evidence and disappears at full_outcomes;
+        # - ads are ranked on a conservative cost per outcome (spend / lower bound of outcomes).
         self.evidence = req.get("evidence_policy") or None
 
     # ------------------------------------------------------------------
@@ -270,6 +279,11 @@ class Planner:
     # ------------------------------------------------------------------
     def score(self, c: Candidate) -> float:
         """Higher is better. Efficiency per dollar on the client's objective."""
+        if self.evidence and self.evidence.get("conservative_rank") and c.spend and c.outcome:
+            low = poisson_lower(int(c.outcome))
+            if self.objective == "net_value" and c.unit_value is not None:
+                return (low * (c.unit_value - self.incentive) - c.spend) / c.spend
+            return low / c.spend   # = 1 / conservative cost per outcome
         if self.objective == "net_value" and c.net_value is not None and c.spend:
             return c.net_value / c.spend
         if c.cpo:
@@ -322,10 +336,11 @@ class Planner:
             if shared and c.ad_id in shared["ads"]:
                 bounds.append((shared_room, "the shared cap"))
             ev = self.evidence
-            if ev and (c.outcome or 0) < int(ev["min_outcomes"]):
-                bounds.append((self.budget * float(ev["max_share"]),
-                               f"the thin-evidence limit ({c.outcome or 0} confirmed outcomes is under {int(ev['min_outcomes'])}, "
-                               f"so at most {float(ev['max_share']):.0%} of the budget)"))
+            if ev and (c.outcome or 0) < int(ev["full_outcomes"]):
+                share = (c.outcome or 0) / int(ev["full_outcomes"])
+                bounds.append((self.budget * share,
+                               f"the evidence limit ({c.outcome or 0} of {int(ev['full_outcomes'])} settled outcomes needed for "
+                               f"full funding, so at most {share:.0%} of the budget)"))
             amount, limited_by = min(bounds, key=lambda b: b[0])
             amount = math.floor(amount + 1e-9)
             if amount <= 0:

@@ -43,11 +43,10 @@ def confidence(metric: dict) -> dict:
 
 
 def evidence_policy() -> dict:
-    """Product rule: an ad with fewer than min_outcomes confirmed outcomes takes at most max_share of a budget.
-    Opt-in everywhere: 35 of the 37 worked sample answers give over 20% to an ad under 30 outcomes,
-    so these numbers are a starting point to tune, not a default."""
-    return {"min_outcomes": int(os.environ.get("SPENDGUARD_EVIDENCE_MIN_OUTCOMES", "30")),
-            "max_share": float(os.environ.get("SPENDGUARD_EVIDENCE_MAX_SHARE", "0.2"))}
+    """Product rules: an ad with n settled outcomes takes at most n / full_outcomes of a budget, and ads
+    are ranked on a conservative cost per outcome. Opt-in: 35 of the 37 worked sample answers give over
+    20% to an ad under 30 outcomes, so the threshold is a starting point to tune with the replay harness."""
+    return {"full_outcomes": int(os.environ.get("SPENDGUARD_EVIDENCE_FULL_OUTCOMES", "30")), "conservative_rank": True}
 
 
 def annotate_confidence(plan: dict) -> dict[str, dict]:

@@ -225,9 +225,9 @@ def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: 
         for a in allocs:
             rm = raw.ad_metrics(a["ad_variant_id"], a["scope"]["scope_id"], req)
             n = rm["outcomes"] or 0
-            if n < int(ev["min_outcomes"]) and float(a["allocation_usd"]) > float(req["budget_usd"]) * float(ev["max_share"]) + 1e-9:
+            if n < int(ev["full_outcomes"]) and float(a["allocation_usd"]) > float(req["budget_usd"]) * n / int(ev["full_outcomes"]) + 1e-9:
                 thin.append(f"{a['ad_variant_id']} has {n} settled outcomes but gets {float(a['allocation_usd']):.2f}")
-        chk("Decision", f"thin evidence capped (under {ev['min_outcomes']} outcomes, at most {float(ev['max_share']):.0%} of budget)",
+        chk("Decision", f"thin evidence capped (an ad with n settled outcomes gets at most n/{ev['full_outcomes']} of the budget)",
             not thin, "; ".join(thin))
     # no better qualifying option skipped while money is left over
     skipped = []

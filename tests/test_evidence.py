@@ -34,8 +34,8 @@ def test_rule_caps_thin_ad_and_evaluator_checks_it():
     assert "ad_a" in split(client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={}).json())  # off by default
     res = client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={"evidence_guard": True}).json()
     s = split(res)
-    assert s["ad_a"] == 200 and s["ad_b"] == 800
-    assert "thin-evidence limit" in res["plan"]["rationale"]
+    # conservative ranking puts the 400-order ad first; the 6-order ad could take at most 6/30 = 20% anyway
+    assert s.get("ad_b") == 1000 and not s.get("ad_a")
     check = next(c for c in res["evaluation"]["checks"] if c["name"].startswith("thin evidence capped"))
     assert check["ok"]
 
@@ -45,3 +45,23 @@ def test_demo_cases_unchanged_unless_asked():
     guarded = client.post("/api/py/plan", json={"case_id": "case_33", "evidence_guard": True}).json()
     assert "evidence_guard" not in base["overrides"] and guarded["overrides"]["evidence_guard"] is True
     assert sum(a["allocation_usd"] for a in guarded["plan"]["allocations_json"]) <= sum(a["allocation_usd"] for a in base["plan"]["allocations_json"])
+
+
+
+def test_cap_grows_with_settled_outcomes():
+    """Only the thin ad qualifies: it gets n/30 of the budget, more as outcomes settle."""
+    def plan_for(n):
+        csv = ("ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,reported_on,delivery_date\n"
+               f"ad_a,California,Facebook,{5 * n},{n},0,{n},2026-11-20,2026-11-10\n")
+        u = client.post("/api/py/uploads", headers=H, json={"name": f"n{n}", "brief": BRIEF, "csv": csv}).json()
+        return client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={"evidence_guard": True}).json()
+    six, fifteen, forty = plan_for(6), plan_for(15), plan_for(40)
+    assert split(six)["ad_a"] == 200 and split(fifteen)["ad_a"] == 500 and split(forty)["ad_a"] == 1000
+    assert "evidence limit" in six["plan"]["rationale"]
+    assert next(c for c in six["evaluation"]["checks"] if c["name"].startswith("thin evidence capped"))["ok"]
+
+
+def test_poisson_lower_bound():
+    import importlib
+    planner = importlib.import_module("agent.planner")
+    assert planner.poisson_lower(0) == 0 and 1 < planner.poisson_lower(6) < 3 and 350 < planner.poisson_lower(400) < 400

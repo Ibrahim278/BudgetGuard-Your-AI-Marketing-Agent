@@ -1,6 +1,6 @@
 "use client";
 
-/** Toggle for the thin-evidence rule (defaults set on the API: 30 outcomes, 20% of budget). */
+/** Toggle for the evidence rules (SPENDGUARD_EVIDENCE_FULL_OUTCOMES on the API, default 30). */
 export function EvidenceGuard({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   return (
     <label className="mt-4 flex items-start gap-2 text-sm">
@@ -8,8 +8,8 @@ export function EvidenceGuard({ on, onChange }: { on: boolean; onChange: (on: bo
       <span>
         <b>Limit ads with thin evidence.</b>{" "}
         <span className="text-zinc-600">
-          An ad with fewer than 30 settled outcomes gets at most 20% of the budget, so a lucky small sample can&apos;t take most of it.
-          The evaluator checks the rule.
+          Ranks ads on a cautious estimate of cost per outcome, and an ad with n settled outcomes gets at most n/30 of the budget
+          (6 outcomes: 20%, 15: 50%, 30 or more: no limit). The evaluator checks the rule.
         </span>
       </span>
     </label>

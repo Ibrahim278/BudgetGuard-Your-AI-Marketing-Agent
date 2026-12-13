@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import (JSON, Column, DateTime, Float, MetaData, String, Table, Text, create_engine, insert,
-                        select, update)
+                        select, text, update)
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import NullPool
 
@@ -124,22 +124,30 @@ def _engine() -> Engine:
     if url.startswith("postgresql"):
         kw["connect_args"] = {"prepare_threshold": None}   # required behind PgBouncer transaction pooling
     eng = create_engine(url, **kw)
-    meta.create_all(eng)
-    _add_missing_columns(eng)
+    with eng.begin() as c:
+        if url.startswith("postgresql"):
+            # Several serverless instances can cold-start at once; without this they race on
+            # CREATE TABLE and one fails with a duplicate pg_type key. A transaction-scoped
+            # advisory lock works behind PgBouncer transaction pooling.
+            c.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SCHEMA_LOCK_KEY})
+        meta.create_all(c)
+        _add_missing_columns(c)
     return eng
 
 
-def _add_missing_columns(eng: Engine) -> None:
+SCHEMA_LOCK_KEY = 7_270_420_261   # arbitrary, fixed: serialises schema setup across instances
+
+
+def _add_missing_columns(c) -> None:
     """Tiny forward-only migration: add nullable columns that newer versions introduced
     (create_all makes new tables but never alters existing ones)."""
-    from sqlalchemy import inspect, text
-    insp = inspect(eng)
-    with eng.begin() as c:
-        for t in meta.sorted_tables:
-            have = {col["name"] for col in insp.get_columns(t.name)}
-            for col in t.columns:
-                if col.name not in have and col.nullable:
-                    c.execute(text(f'ALTER TABLE {t.name} ADD COLUMN {col.name} {col.type.compile(eng.dialect)}'))
+    from sqlalchemy import inspect
+    insp = inspect(c)
+    for t in meta.sorted_tables:
+        have = {col["name"] for col in insp.get_columns(t.name)}
+        for col in t.columns:
+            if col.name not in have and col.nullable:
+                c.execute(text(f'ALTER TABLE {t.name} ADD COLUMN {col.name} {col.type.compile(c.dialect)}'))
 
 
 def _row(r) -> dict:

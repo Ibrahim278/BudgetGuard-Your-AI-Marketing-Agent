@@ -1,4 +1,4 @@
-"""Pull ad results from Meta and Google Ads into SpendGuard's upload format.
+"""Pull ad results from Meta and Google Ads into BudgetGuard's upload format.
 
 Each connector returns rows shaped like an uploaded CSV (ad, market, platform,
 spend, outcomes), so the unchanged planner can plan them. Credentials are stored

@@ -1,1 +1,1 @@
-"""SpendGuard campaign budget agent."""
+"""BudgetGuard campaign budget agent."""

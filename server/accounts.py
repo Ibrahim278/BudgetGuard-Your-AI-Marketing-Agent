@@ -210,7 +210,7 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
             if firing:
                 fired += 1
             if firing and not was and rule.get("webhook_url"):
-                sent += al.notify(rule["webhook_url"], f"SpendGuard alert · {msg}")
+                sent += al.notify(rule["webhook_url"], f"BudgetGuard alert · {msg}")
             db.patch("alert_rules", rule["id"], last_state={"firing": firing, "message": msg},
                      **({"last_fired_at": db.now()} if firing and not was else {}))
         return {"firing": fired, "notified": sent}

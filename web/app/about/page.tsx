@@ -13,9 +13,9 @@ export default function About() {
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       <div>
-        <h1 className="text-3xl font-semibold tracking-tight">How SpendGuard works</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">How BudgetGuard works</h1>
         <p className="mt-3 text-zinc-600">
-          SpendGuard is an evidence-first budget planner for ad campaigns. It recommends which ads to fund, where to run them and
+          BudgetGuard is an evidence-first budget planner for ad campaigns. It recommends which ads to fund, where to run them and
           how to split a client&apos;s budget, while keeping a second metric the client cares about (returns, cancellations,
           uninstalls) inside its limit.
         </p>

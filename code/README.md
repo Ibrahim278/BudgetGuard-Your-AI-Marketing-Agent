@@ -1,6 +1,6 @@
-# SpendGuard: campaign budget agent and evaluator
+# BudgetGuard: campaign budget agent and evaluator
 
-SpendGuard recommends which ads to fund, where to run them and how to split each
+BudgetGuard recommends which ads to fund, where to run them and how to split each
 client's budget. It leaves money unallocated when the evidence does not support
 it, and proposes creative edits or A/B tests when more evidence would change the plan.
 

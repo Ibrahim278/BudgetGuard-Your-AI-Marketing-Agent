@@ -34,7 +34,7 @@ export function Nav({ auth }: { auth?: React.ReactNode }) {
       <nav className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 text-sm">
         <Link href="/" className="mr-3 flex items-center gap-2 font-semibold">
           <span className="grid h-7 w-7 place-items-center rounded-md bg-brand text-[#fff]">$</span>
-          SpendGuard
+          BudgetGuard
         </Link>
         <div className="hidden items-center gap-1 lg:flex">{LINKS.map(([h, l]) => link(h, l))}</div>
         <div className="ml-auto flex items-center gap-2">

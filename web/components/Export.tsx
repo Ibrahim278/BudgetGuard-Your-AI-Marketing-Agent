@@ -29,7 +29,7 @@ export function ExportButtons({ data, download }: { data: PlanResponse; download
     setBusy(fmt);
     setErr("");
     try {
-      await save(await get(fmt), `spendguard-${data.request.case_id}.${fmt}`);
+      await save(await get(fmt), `budgetguard-${data.request.case_id}.${fmt}`);
     } catch (e) {
       setErr((e as Error).message);
     } finally {

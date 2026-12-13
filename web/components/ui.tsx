@@ -51,7 +51,7 @@ export function Loading({ what = "Loading" }: { what?: string }) {
 export function ErrorBox({ error }: { error: unknown }) {
   return (
     <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-      Could not reach the SpendGuard API. {String((error as Error)?.message ?? error)}
+      Could not reach the BudgetGuard API. {String((error as Error)?.message ?? error)}
     </div>
   );
 }

@@ -65,7 +65,7 @@ export default function TestsPage() {
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">A/B test gallery</h1>
         <p className="mt-1 max-w-3xl text-zinc-600">
-          Every completed test, rebuilt arm by arm from delivery and outcome reports. SpendGuard checks the served ads to see
+          Every completed test, rebuilt arm by arm from delivery and outcome reports. BudgetGuard checks the served ads to see
           what really changed, and only credits a single element when nothing else differed.
         </p>
       </div>

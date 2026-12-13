@@ -1,6 +1,6 @@
-# SpendGuard web app
+# BudgetGuard web app
 
-A Next.js frontend over the SpendGuard agent. The Python agent in `../code/agent` does all
+A Next.js frontend over the BudgetGuard agent. The Python agent in `../code/agent` does all
 planning; `../api/index.py` wraps it in a small FastAPI service, and this app calls that
 service through a same-origin rewrite at `/api/py/*`.
 
@@ -12,7 +12,7 @@ browser ──> Next.js (web/)  ──/api/py/*──>  FastAPI (api/index.py)  
 
 | Page | What it shows |
 | --- | --- |
-| `/` | What SpendGuard does, headline results, all 30 clients |
+| `/` | What BudgetGuard does, headline results, all 30 clients |
 | `/clients/[id]` | Brief, budget, creatives (images, carousels, videos), every budget request |
 | `/cases/[id]` | Budget split chart, rationale, options considered, A/B tests and proposed tests, creative recommendations, evaluator checks, cited evidence and the tool trace. **What-if controls** re-plan live when you change the budget, guardrail limit or evidence cutoff |
 | `/evaluation` | Evaluator verdicts on the 500 submitted plans and agreement with the 37 sample answers |

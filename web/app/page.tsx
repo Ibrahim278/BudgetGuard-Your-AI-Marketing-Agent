@@ -18,7 +18,7 @@ export default function Home() {
             Fund the ads the evidence supports. Leave the rest unspent.
           </h1>
           <p className="mt-4 max-w-xl text-zinc-600">
-            SpendGuard reads each client&apos;s brief, queries delivery and outcome reports, inspects the creative,
+            BudgetGuard reads each client&apos;s brief, queries delivery and outcome reports, inspects the creative,
             and recommends which ads to fund, where to run them and how to split the budget, while keeping every
             client&apos;s guardrail metric inside its limit. Every plan is scored by an independent evaluator.
           </p>

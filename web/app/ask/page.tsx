@@ -46,9 +46,9 @@ export default function AskPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-semibold tracking-tight">Ask SpendGuard</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">Ask BudgetGuard</h1>
         <p className="mt-1 max-w-3xl text-zinc-600">
-          Type a budget question in plain English. {health?.llm.enabled ? "Claude reads it" : "SpendGuard reads it"}, maps it onto the
+          Type a budget question in plain English. {health?.llm.enabled ? "Claude reads it" : "BudgetGuard reads it"}, maps it onto the
           client&apos;s approved markets, and the planner answers with a split it can back with evidence. The evaluator checks the result.
         </p>
       </div>
@@ -88,7 +88,7 @@ export default function AskPage() {
       {res && p && (
         <>
           <Section
-            title="How SpendGuard read your question"
+            title="How BudgetGuard read your question"
             aside={<span className="text-xs text-zinc-500">{res.ask.parser === "claude" ? "Read by Claude" : "Read by the rule-based parser"}</span>}
           >
             <div className="flex flex-wrap gap-2 text-sm">

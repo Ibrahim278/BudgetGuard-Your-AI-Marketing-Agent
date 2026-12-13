@@ -5,7 +5,7 @@ BudgetGuard is now a full web product that decides where a marketing team's next
 behind every amount, and checks each plan with an independent evaluator before anyone acts on it.
 
 **Live app: [www.budgetguard-ai.com](https://www.budgetguard-ai.com)**. Browse the 30 demo clients without an account, or sign in
-with Google or GitHub to save your own.
+with Google, GitHub or an email link to save your own. Plans for the future are in [`FUTURE_UPDATES.md`](FUTURE_UPDATES.md).
 
 [![CI](https://github.com/Ibrahim278/BudgetGuard-Your-AI-Marketing-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Ibrahim278/BudgetGuard-Your-AI-Marketing-Agent/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
@@ -360,7 +360,9 @@ at build time, so redeploy after changing one.
 - *URL Configuration*: set the Site URL to `https://<web>.vercel.app` and add `https://<web>.vercel.app/**` to the redirect URLs.
 - *Sign In / Providers*: switch on Google or GitHub with your own OAuth client. Its redirect URI is the **Supabase** address,
   `https://<project>.supabase.co/auth/v1/callback`.
-- *Emails*: connect your own SMTP server before relying on email links. Supabase's built-in email only reaches your own team.
+- *Emails*: connect your own SMTP server before relying on email links, since Supabase's built-in email only reaches your own
+  team. The live site sends through [Resend](https://resend.com) from its own domain (Supabase: *Authentication → Emails → SMTP
+  Settings*, host `smtp.resend.com`, port 465, user `resend`, password = a Resend API key).
 
 **5. Check it.** `https://<api>.vercel.app/api/py/features` should report `"auth_provider":"supabase"` and `"database":"postgres"`.
 That shows the settings are present, not that the password works: sign in and save something to be sure. Tables are created on
@@ -413,6 +415,12 @@ Playwright tests.
 
 ## Limits and roadmap
 
+BudgetGuard is kept as a portfolio project for now. What would come next if it became a paid product (a pilot on real
+ad accounts first, then edit saved plans, email notifications, monitoring and payments) is in
+[`FUTURE_UPDATES.md`](FUTURE_UPDATES.md).
+
+Known limits today:
+
 - **No held-out accuracy yet.** The replay harness is in place; it needs real client history, saved as it stood each
   week, to give strong numbers.
 - **One settling period per client.** 14 days is a starting point, not a measured figure. Set it from how long each
@@ -420,7 +428,6 @@ Playwright tests.
 - **Ranking check and the submission report.** The check runs in the web app and with `--risk`. The stored
   `evaluation.md` predates it and is left as submitted.
 - **Postgres isn't covered by automated tests.** Tests run on SQLite; the live site is what exercises Supabase Postgres.
-- **Email links need your own SMTP server** to reach people outside your Supabase organization.
 - **Exports are matched by column name.** Tested on sample files in the Meta and Google layouts, not yet on a wide range of real
   ones. Excel files must be saved as CSV, and raw order lists with no ad name can't be matched to ads.
 - **A client link proves the link, not the person.** Whoever opens it types their own name.

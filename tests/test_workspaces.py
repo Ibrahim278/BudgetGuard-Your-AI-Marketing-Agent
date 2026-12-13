@@ -107,3 +107,16 @@ def test_review_queue():
     q2 = client.get("/api/py/review-queue", headers=h).json()
     assert q2["awaiting"] == q["awaiting"] - 1
     assert next(i for i in q2["items"] if i["case_id"] == first["case_id"])["review"]["status"] == "approved"
+
+
+def test_simultaneous_first_requests_share_one_workspace():
+    """The account page sends several requests at once on first sign-in."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from server import workspaces as ws
+    user = {"id": "dev:race@example.com", "email": "race@example.com"}
+    with ThreadPoolExecutor(8) as pool:
+        made = list(pool.map(lambda _: ws._personal(user), range(8)))
+    assert len({w["id"] for w in made}) == 1
+    mine = client.get("/api/py/workspaces", headers={"X-Dev-User": "race@example.com"}).json()["workspaces"]
+    assert [w["id"] for w in mine] == [made[0]["id"]]

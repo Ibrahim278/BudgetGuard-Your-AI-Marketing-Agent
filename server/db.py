@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import (JSON, Column, DateTime, Float, MetaData, String, Table, Text, create_engine, insert,
-                        select, update)
-from sqlalchemy.engine import Engine
+                        inspect, select, text, update)
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.pool import NullPool
 
 meta = MetaData()
@@ -108,6 +108,7 @@ def database_url() -> str:
 
 
 _engine_lock = threading.Lock()
+MIGRATION_LOCK = 7_305_311_842   # any fixed number; names the table-creation lock in Postgres
 
 
 def engine() -> Engine:
@@ -124,22 +125,25 @@ def _engine() -> Engine:
     if url.startswith("postgresql"):
         kw["connect_args"] = {"prepare_threshold": None}   # required behind PgBouncer transaction pooling
     eng = create_engine(url, **kw)
-    meta.create_all(eng)
-    _add_missing_columns(eng)
+    with eng.begin() as c:
+        if eng.dialect.name == "postgresql":
+            # Several serverless instances can start at once. Let one create the tables while the rest
+            # wait; the lock ends with the transaction, so it is safe behind the transaction pooler.
+            c.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": MIGRATION_LOCK})
+        meta.create_all(c)
+        _add_missing_columns(c)
     return eng
 
 
-def _add_missing_columns(eng: Engine) -> None:
+def _add_missing_columns(c: Connection) -> None:
     """Tiny forward-only migration: add nullable columns that newer versions introduced
     (create_all makes new tables but never alters existing ones)."""
-    from sqlalchemy import inspect, text
-    insp = inspect(eng)
-    with eng.begin() as c:
-        for t in meta.sorted_tables:
-            have = {col["name"] for col in insp.get_columns(t.name)}
-            for col in t.columns:
-                if col.name not in have and col.nullable:
-                    c.execute(text(f'ALTER TABLE {t.name} ADD COLUMN {col.name} {col.type.compile(eng.dialect)}'))
+    insp = inspect(c)
+    for t in meta.sorted_tables:
+        have = {col["name"] for col in insp.get_columns(t.name)}
+        for col in t.columns:
+            if col.name not in have and col.nullable:
+                c.execute(text(f'ALTER TABLE {t.name} ADD COLUMN {col.name} {col.type.compile(c.dialect)}'))
 
 
 def _row(r) -> dict:

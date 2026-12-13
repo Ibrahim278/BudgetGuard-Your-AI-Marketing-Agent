@@ -39,6 +39,7 @@ from agent.tools import DataStore, Tools, Trace, load_requests  # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 from server import ask as asker, insights  # noqa: E402
+from server import export as exporter  # noqa: E402
 from server import uploads as uploader  # noqa: E402
 from server.accounts import make_router  # noqa: E402
 from server.workspaces import make_router as make_workspace_router  # noqa: E402
@@ -233,6 +234,12 @@ def plan(body: PlanRequest) -> dict[str, Any]:
     """Run the deterministic planner for a case, with optional what-if overrides."""
     req, overrides = _apply(body)
     return _respond(req, overrides, build_row(store(), req))
+
+
+@router.post("/export/{fmt}")
+def export_plan(fmt: str, body: PlanRequest) -> Response:
+    """The plan (with any what-if overrides) as a one-page client PDF or a spreadsheet-safe CSV."""
+    return exporter.response(plan(body), fmt)
 
 
 @router.post("/explain")

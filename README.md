@@ -98,8 +98,10 @@ drafts creative copy, but it can never change a number.
 - **Ask in plain English**: type a budget question; Claude (or a rule-based parser without a key) maps it onto the client's approved markets and the planner answers.
 - **Plan your own client**: paste or upload a CSV of ads and results; SpendGuard builds a dataset from it and runs the same planner and evaluator.
 - **Accounts (Supabase)**: sign in with email or GitHub, approve, reject or request changes on a plan with a snapshot of what was approved, comment threads, decision history, saved datasets.
-- **Alerts**: per-client rules (guardrail cushion, held-back money, pending results), checked daily by a Vercel cron and posted to Slack.
-- **Ad platform connectors**: pull ad-level results from Meta and Google Ads into a dataset (credentials encrypted at rest).
+- **Team workspaces**: everyone gets a personal workspace; create agency workspaces and invite teammates with one-time links (optionally locked to an email, owner/admin/member roles). Approvals, comments, datasets, alerts and connections are shared inside a workspace.
+- **Review queue**: every client's latest plan and every saved dataset with the team's latest decision, sortable by what is closest to its guardrail, most money held back or still awaiting a decision.
+- **Alerts**: per-client rules (guardrail cushion, held-back money, pending results) and **"new results change the approved plan"** for your own data, checked daily by a Vercel cron and posted to Slack.
+- **Ad platform connectors**: pull ad-level results from Meta and Google Ads into a dataset or refresh an existing one (credentials encrypted at rest). A settling window skips the newest days, which the platforms keep revising, and a refresh keeps the guardrail counts you uploaded by CSV.
 - **Exports, search and polish**: CSV and print-to-PDF exports, search and filters over all 537 requests, an A/B test gallery, dark mode, a mobile menu and a "How it works" page.
 
 | Home | Plan view |
@@ -207,7 +209,8 @@ what-if scenario.
 │   ├── insights.py           confidence ranges, budget curve, portfolio roll-up
 │   ├── ask.py                plain-English question parsing (Claude or rules)
 │   ├── uploads.py            CSV uploads -> agent dataset
-│   ├── accounts.py           reviews, comments, uploads, alerts, connections routes
+│   ├── accounts.py           reviews, comments, uploads, alerts, connections, review queue routes
+│   ├── workspaces.py         team workspaces, members and invite links
 │   ├── auth.py / db.py       Supabase token check; SQLAlchemy storage (SQLite or Postgres)
 │   ├── alerts.py             alert rules and Slack webhooks
 │   └── connectors.py         Meta Marketing API and Google Ads API pulls
@@ -296,6 +299,8 @@ npm run dev                                    # http://localhost:3000
 | GET, POST | `/api/py/reviews`, `/api/py/comments` | Decisions and comments on a plan (signed in) |
 | GET, POST | `/api/py/uploads`, `/api/py/uploads/{id}/plan` | Saved datasets (signed in) |
 | GET, POST | `/api/py/alerts`, `/api/py/connections`, `/api/py/connections/{id}/sync` | Alerts and ad-platform connections (signed in) |
+| GET, POST | `/api/py/workspaces`, `/api/py/workspace/members`, `/api/py/workspace/invites`, `/api/py/invites/accept` | Team workspaces and invites (signed in; pick one with the `X-Workspace` header) |
+| GET | `/api/py/review-queue` | Latest plans with the workspace's latest decision on each |
 | GET | `/api/py/cron/alerts` | Daily alert check (Vercel Cron, `CRON_SECRET`) |
 
 ## Deployment
@@ -323,6 +328,7 @@ app runs as a public demo with no accounts and no model calls.
 | `SPENDGUARD_SECRET_KEY` | Encrypts ad-platform credentials (a Fernet key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) |
 | `CRON_SECRET` | Protects the daily alert check that Vercel Cron calls |
 | `SPENDGUARD_WEB_LLM=on` + `SPENDGUARD_ANTHROPIC_API_KEY` | Claude for reading questions and rewriting explanations (`SPENDGUARD_WEB_MODEL`, default `claude-sonnet-5-5`; `SPENDGUARD_WEB_LLM_PER_HOUR`, default 30) |
+| `SPENDGUARD_SETTLE_DAYS` | Days at the end of a sync to skip while platforms still revise them (default 3) |
 | `META_GRAPH_VERSION`, `GOOGLE_ADS_API_VERSION` | Override the ad API versions (defaults `v24.0`, `v26`) |
 | `SPENDGUARD_DEV_AUTH=on` | Local development only: sign in with any email, no Supabase |
 

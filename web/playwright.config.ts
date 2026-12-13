@@ -14,7 +14,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: "cd .. && SPENDGUARD_DEV_AUTH=on SPENDGUARD_SQLITE=/tmp/spendguard-e2e.sqlite python3 -m uvicorn api.index:app --port 8100",
+      command: "cd .. && rm -f /tmp/spendguard-e2e.sqlite && SPENDGUARD_DEV_AUTH=on SPENDGUARD_SQLITE=/tmp/spendguard-e2e.sqlite python3 -m uvicorn api.index:app --port 8100",
       url: "http://127.0.0.1:8100/api/py/health",
       reuseExistingServer: false,
       timeout: 60_000,

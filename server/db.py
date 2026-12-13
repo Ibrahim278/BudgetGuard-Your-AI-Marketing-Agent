@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 import uuid
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -106,8 +107,17 @@ def database_url() -> str:
     return f"sqlite:///{path}"
 
 
-@lru_cache(maxsize=1)
+_engine_lock = threading.Lock()
+
+
 def engine() -> Engine:
+    # FastAPI runs sync routes in a thread pool: build (and migrate) the engine once.
+    with _engine_lock:
+        return _engine()
+
+
+@lru_cache(maxsize=1)
+def _engine() -> Engine:
     url = database_url()
     # Serverless functions: no long-lived pool; Supabase's pooler handles connection reuse.
     kw: dict[str, Any] = {"poolclass": NullPool} if url.startswith("postgresql") else {}
@@ -115,7 +125,21 @@ def engine() -> Engine:
         kw["connect_args"] = {"prepare_threshold": None}   # required behind PgBouncer transaction pooling
     eng = create_engine(url, **kw)
     meta.create_all(eng)
+    _add_missing_columns(eng)
     return eng
+
+
+def _add_missing_columns(eng: Engine) -> None:
+    """Tiny forward-only migration: add nullable columns that newer versions introduced
+    (create_all makes new tables but never alters existing ones)."""
+    from sqlalchemy import inspect, text
+    insp = inspect(eng)
+    with eng.begin() as c:
+        for t in meta.sorted_tables:
+            have = {col["name"] for col in insp.get_columns(t.name)}
+            for col in t.columns:
+                if col.name not in have and col.nullable:
+                    c.execute(text(f'ALTER TABLE {t.name} ADD COLUMN {col.name} {col.type.compile(eng.dialect)}'))
 
 
 def _row(r) -> dict:

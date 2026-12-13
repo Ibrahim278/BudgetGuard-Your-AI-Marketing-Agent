@@ -63,8 +63,11 @@ def make_router() -> APIRouter:
     r = APIRouter(prefix="/api/py")
 
     @r.get("/workspaces")
-    def list_workspaces(member: dict = Depends(current_member)) -> dict:
-        return {"current": member["workspace_id"], "workspaces": memberships(member["id"])}
+    def list_workspaces(user: dict = Depends(current_user), x_workspace: str | None = Header(None)) -> dict:
+        """Never 403s on a stale X-Workspace, so the browser can fall back to the default."""
+        mine = memberships(user["id"]) or [_personal(user)]
+        current = x_workspace if any(w["id"] == x_workspace for w in mine) else mine[0]["id"]
+        return {"current": current, "header_valid": current == x_workspace, "workspaces": mine}
 
     class WorkspaceIn(BaseModel):
         name: str = Field(min_length=1, max_length=120)

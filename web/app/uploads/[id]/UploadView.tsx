@@ -8,6 +8,7 @@ import { jsonOrThrow, useAuth } from "@/lib/auth";
 import { AllocationChart } from "@/components/AllocationChart";
 import { ExportButtons } from "@/components/Export";
 import { PlanDetails } from "@/components/PlanDetails";
+import { ReviewPanel } from "@/components/ReviewPanel";
 import { SignInCard } from "@/components/SignIn";
 import { ErrorBox, Loading, Section } from "@/components/ui";
 
@@ -30,7 +31,7 @@ export default function UploadView() {
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/account" className="text-sm text-zinc-500 hover:text-zinc-800">← My account</Link>
+        <Link href="/account" className="text-sm text-zinc-500 hover:text-zinc-800">← Workspace</Link>
         <div className="mt-1 flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{data.upload.name}</h1>
           <span className="text-xs text-zinc-500">from {data.upload.source.replace("_", " ")} · {new Date(data.upload.created_at).toLocaleDateString()}</span>
@@ -46,6 +47,7 @@ export default function UploadView() {
       <Section title="Recommended budget split" aside={<span className="text-sm text-zinc-500">about {data.expected.expected_outcomes} expected outcomes</span>}>
         <AllocationChart allocations={data.plan.allocations_json} unallocated={data.plan.unallocated_budget_usd} budget={Number(data.request.budget_usd)} scopes={data.scopes} />
       </Section>
+      <ReviewPanel caseId={`upload:${id}`} scenario={{ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit }} />
       <PlanDetails data={data} />
     </div>
   );

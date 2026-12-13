@@ -56,3 +56,32 @@ test("upload a CSV and get a plan", async ({ page }) => {
   await page.getByRole("button", { name: "Plan it" }).click();
   await expect(page.getByText("Fund ad_1 in California")).toBeVisible();
 });
+
+test("team workspace: invite a teammate who joins and sees the review queue", async ({ browser }) => {
+  const owner = await browser.newPage();
+  await owner.goto("/account");
+  await owner.getByPlaceholder("you@agency.com").fill("lead@agency.test");
+  await owner.getByText("Email me a link").click();
+  await owner.getByRole("button", { name: "Team" }).click();
+  await owner.getByPlaceholder("Agency or team name").fill("North Agency");
+  await owner.getByRole("button", { name: "Create and switch" }).click();
+  await expect(owner.getByText("You are working in")).toContainText("North Agency");
+  await owner.getByRole("button", { name: "Create invite link" }).click();
+  const link = await owner.locator('input[readonly]').inputValue();
+  expect(link).toContain("/join?token=");
+
+  const ctx = await browser.newContext();
+  const mate = await ctx.newPage();
+  await mate.goto("/account");
+  await mate.getByPlaceholder("you@agency.com").fill("mate@agency.test");
+  await mate.getByText("Email me a link").click();
+  await expect(mate.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await mate.goto(new URL(link).pathname + new URL(link).search);
+  await mate.getByRole("button", { name: "Join workspace" }).click();
+  await mate.getByRole("button", { name: "Team" }).click();
+  await expect(mate.getByText("You are working in")).toContainText("North Agency");
+  await expect(mate.getByText("lead@agency.test")).toBeVisible();
+  await mate.goto("/review");
+  await expect(mate.getByRole("heading", { name: "Review queue" })).toBeVisible();
+  await expect(mate.getByText("Awaiting a decision").first()).toBeVisible();
+});

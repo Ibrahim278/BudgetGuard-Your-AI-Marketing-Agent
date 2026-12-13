@@ -17,8 +17,8 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
 
 export function ReviewPanel({ caseId, scenario }: { caseId: string; scenario: Record<string, unknown> }) {
   const { user, features, authFetch } = useAuth();
-  const reviews = useAuthed<Review[]>(`/api/py/reviews?case_id=${caseId}`);
-  const comments = useAuthed<Comment[]>(`/api/py/comments?case_id=${caseId}`);
+  const reviews = useAuthed<Review[]>(`/api/py/reviews?case_id=${encodeURIComponent(caseId)}`);
+  const comments = useAuthed<Comment[]>(`/api/py/comments?case_id=${encodeURIComponent(caseId)}`);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");

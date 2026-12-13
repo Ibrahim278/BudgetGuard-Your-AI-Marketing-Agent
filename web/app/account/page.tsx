@@ -5,6 +5,7 @@ import { money, useClients } from "@/lib/api";
 import { jsonOrThrow, useAuth, useAuthed } from "@/lib/auth";
 import { BriefForm, EMPTY_BRIEF, type Brief } from "@/components/BriefForm";
 import { SignInCard } from "@/components/SignIn";
+import { Team, WorkspaceSwitcher } from "@/components/Team";
 import { Loading, Section } from "@/components/ui";
 
 type Review = { id: string; case_id: string; status: string; comment: string | null; created_at: string; snapshot: { budget_usd: string; unallocated_usd: number } };
@@ -12,7 +13,8 @@ type Upload = { id: string; name: string; source: string; created_at: string; ro
 type Alert = { id: string; campaign_id: string; kind: string; threshold: number | null; webhook_url: string | null; firing: boolean; message: string; label: string };
 type Conn = { id: string; platform: string; account_id: string; created_at: string; last_sync_at: string | null };
 
-const TABS = ["History", "Datasets", "Alerts", "Connections"] as const;
+const TABS = ["History", "Datasets", "Alerts", "Connections", "Team"] as const;
+const caseHref = (id: string) => (id.startsWith("upload:") ? `/uploads/${id.slice(7)}` : `/cases/${id}`);
 const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 
 function History() {
@@ -23,7 +25,7 @@ function History() {
     <ul className="divide-y divide-zinc-100 text-sm">
       {data.map((r) => (
         <li key={r.id} className="flex flex-wrap gap-3 py-2">
-          <Link href={`/cases/${r.case_id}`} className="font-mono text-brand hover:underline">{r.case_id}</Link>
+          <Link href={caseHref(r.case_id)} className="font-mono text-brand hover:underline">{r.case_id.startsWith("upload:") ? "your dataset" : r.case_id}</Link>
           <span className="capitalize">{r.status.replace("_", " ")}</span>
           <span className="text-zinc-500">budget {money(Number(r.snapshot.budget_usd))}, held back {money(r.snapshot.unallocated_usd, 2)}</span>
           <span className="ml-auto text-zinc-500">{when(r.created_at)}</span>
@@ -63,10 +65,14 @@ function Alerts() {
   const { authFetch } = useAuth();
   const { data: clients } = useClients();
   const { data, mutate } = useAuthed<Alert[]>("/api/py/alerts");
+  const { data: uploads } = useAuthed<Upload[]>("/api/py/uploads");
   const [f, setF] = useState({ campaign_id: "", kind: "cushion_below", threshold: 1, webhook_url: "" });
   const [err, setErr] = useState("");
   const inp = "rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm";
-  const brand = (cid: string) => clients?.find((c) => c.campaign_id === cid)?.brand ?? cid;
+  const brand = (cid: string) =>
+    cid.startsWith("upload:") ? (uploads?.find((u) => `upload:${u.id}` === cid)?.name ?? "Deleted dataset") : (clients?.find((c) => c.campaign_id === cid)?.brand ?? cid);
+  const own = f.campaign_id.startsWith("upload:");
+  const noThreshold = f.kind === "pending_results" || f.kind === "plan_changed";
   return (
     <div className="space-y-4">
       <form
@@ -75,26 +81,48 @@ function Alerts() {
           e.preventDefault();
           setErr("");
           try {
-            await jsonOrThrow(await authFetch("/api/py/alerts", { method: "POST", body: JSON.stringify({ ...f, webhook_url: f.webhook_url || null, threshold: f.kind === "pending_results" ? null : f.threshold }) }));
+            await jsonOrThrow(await authFetch("/api/py/alerts", { method: "POST", body: JSON.stringify({ ...f, webhook_url: f.webhook_url || null, threshold: noThreshold ? null : f.threshold }) }));
             mutate();
           } catch (x) {
             setErr(String((x as Error).message));
           }
         }}
       >
-        <select required className={inp} value={f.campaign_id} onChange={(e) => setF({ ...f, campaign_id: e.target.value })}>
+        <select
+          required
+          className={inp}
+          value={f.campaign_id}
+          onChange={(e) => {
+            const v = e.target.value;
+            setF({ ...f, campaign_id: v, kind: v.startsWith("upload:") ? "plan_changed" : f.kind === "plan_changed" ? "cushion_below" : f.kind });
+          }}
+        >
           <option value="">Client…</option>
-          {clients?.map((c) => <option key={c.campaign_id} value={c.campaign_id}>{c.brand}</option>)}
+          {!!uploads?.length && (
+            <optgroup label="Your datasets">
+              {uploads.map((u) => <option key={u.id} value={`upload:${u.id}`}>{u.name}</option>)}
+            </optgroup>
+          )}
+          <optgroup label="Demo clients">
+            {clients?.map((c) => <option key={c.campaign_id} value={c.campaign_id}>{c.brand}</option>)}
+          </optgroup>
         </select>
         <select className={inp} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-          <option value="cushion_below">Guardrail cushion below (points)</option>
-          <option value="held_back_above">Held-back money above ($)</option>
-          <option value="pending_results">Results still pending</option>
+          {own ? (
+            <option value="plan_changed">New results change the approved plan</option>
+          ) : (
+            <>
+              <option value="cushion_below">Guardrail cushion below (points)</option>
+              <option value="held_back_above">Held-back money above ($)</option>
+              <option value="pending_results">Results still pending</option>
+            </>
+          )}
         </select>
-        {f.kind !== "pending_results" && <input type="number" step={0.1} className={`${inp} w-24`} value={f.threshold} onChange={(e) => setF({ ...f, threshold: Number(e.target.value) })} />}
+        {!noThreshold && <input type="number" step={0.1} className={`${inp} w-24`} value={f.threshold} onChange={(e) => setF({ ...f, threshold: Number(e.target.value) })} />}
         <input type="url" placeholder="Slack webhook URL (optional)" className={`${inp} min-w-64 flex-1`} value={f.webhook_url} onChange={(e) => setF({ ...f, webhook_url: e.target.value })} />
         <button className="rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-[#fff]">Add alert</button>
       </form>
+      {own && <p className="text-xs text-zinc-500">Approve a plan on the dataset&apos;s page first. When a sync brings new results that would move money, this alert fires.</p>}
       {err && <p className="text-sm text-red-700">{err}</p>}
       {!data ? <Loading /> : (
         <ul className="divide-y divide-zinc-100 text-sm">
@@ -121,7 +149,8 @@ function Connections() {
   const [platform, setPlatform] = useState<"meta" | "google_ads">("meta");
   const [account, setAccount] = useState("");
   const [creds, setCreds] = useState<Record<string, string>>({});
-  const [sync, setSync] = useState<{ id: string; since: string; until: string; brief: Brief; action: string } | null>(null);
+  const { data: uploads } = useAuthed<Upload[]>("/api/py/uploads");
+  const [sync, setSync] = useState<{ id: string; since: string; until: string; brief: Brief; action: string; target: string; settle: number } | null>(null);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const inp = "w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm";
@@ -162,24 +191,32 @@ function Connections() {
           <li key={c.id} className="flex flex-wrap items-center gap-3 py-2">
             <b>{c.platform === "meta" ? "Meta" : "Google Ads"}</b> <span className="font-mono">{c.account_id}</span>
             <span className="text-zinc-500">{c.last_sync_at ? `synced ${when(c.last_sync_at)}` : "never synced"}</span>
-            <button className="ml-auto text-xs text-brand hover:underline" onClick={() => setSync({ id: c.id, since: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), until: new Date().toISOString().slice(0, 10), brief: EMPTY_BRIEF, action: "offsite_conversion.fb_pixel_purchase" })}>Sync results</button>
+            <button className="ml-auto text-xs text-brand hover:underline" onClick={() => setSync({ id: c.id, since: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), until: new Date().toISOString().slice(0, 10), brief: EMPTY_BRIEF, action: "offsite_conversion.fb_pixel_purchase", target: "", settle: 3 })}>Sync results</button>
             <button className="text-xs text-red-700 hover:underline" onClick={async () => { await authFetch(`/api/py/connections/${c.id}`, { method: "DELETE" }); mutate(); }}>Disconnect</button>
             {sync?.id === c.id && (
               <div className="w-full space-y-3 rounded-md bg-zinc-50 p-3">
                 <div className="flex flex-wrap gap-2">
                   <label>From <input type="date" className="rounded-md border border-zinc-300 bg-white px-2 py-1" value={sync.since} onChange={(e) => setSync({ ...sync, since: e.target.value })} /></label>
                   <label>To <input type="date" className="rounded-md border border-zinc-300 bg-white px-2 py-1" value={sync.until} onChange={(e) => setSync({ ...sync, until: e.target.value })} /></label>
+                  <label>Skip last <input type="number" min={0} max={30} className="w-14 rounded-md border border-zinc-300 bg-white px-2 py-1" value={sync.settle} onChange={(e) => setSync({ ...sync, settle: Number(e.target.value) })} /> days (still settling)</label>
+                  <label>Save to{" "}
+                    <select className="rounded-md border border-zinc-300 bg-white px-2 py-1" value={sync.target} onChange={(e) => setSync({ ...sync, target: e.target.value })}>
+                      <option value="">a new dataset</option>
+                      {uploads?.filter((u) => u.source === c.platform).map((u) => <option key={u.id} value={u.id}>refresh {u.name}</option>)}
+                    </select>
+                  </label>
                   {c.platform === "meta" && <label className="flex-1">Outcome action <input className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1 font-mono text-xs" value={sync.action} onChange={(e) => setSync({ ...sync, action: e.target.value })} /></label>}
                 </div>
-                <BriefForm value={sync.brief} onChange={(b) => setSync({ ...sync, brief: b })} hideDate />
+                {!sync.target && <BriefForm value={sync.brief} onChange={(b) => setSync({ ...sync, brief: b })} hideDate />}
                 <button
                   className="rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-[#fff]"
                   onClick={async () => {
                     setErr("");
                     setMsg("");
                     try {
-                      const u = await jsonOrThrow<{ id: string; name: string }>(await authFetch(`/api/py/connections/${c.id}/sync`, { method: "POST", body: JSON.stringify({ since: sync.since, until: sync.until, brief: sync.brief, outcome_action: sync.action }) }));
-                      setMsg(`Saved ${u.name}. Open it under Datasets.`);
+                      const body = { since: sync.since, until: sync.until, outcome_action: sync.action, settle_days: sync.settle, ...(sync.target ? { upload_id: sync.target } : { brief: sync.brief }) };
+                      const u = await jsonOrThrow<{ id: string; name: string; settled_until: string; skipped_settling_days: boolean }>(await authFetch(`/api/py/connections/${c.id}/sync`, { method: "POST", body: JSON.stringify(body) }));
+                      setMsg(`${sync.target ? "Refreshed" : "Saved"} ${u.name} with results up to ${u.settled_until}${u.skipped_settling_days ? " (newer days are still settling)" : ""}. Open it under Datasets.`);
                       setSync(null);
                       mutate();
                     } catch (x) {
@@ -208,7 +245,8 @@ export default function AccountPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">Your account</h1>
         <span className="text-sm text-zinc-500">{user.email}</span>
-        <button onClick={signOut} className="ml-auto rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50">Sign out</button>
+        <span className="ml-auto"><WorkspaceSwitcher /></span>
+        <button onClick={signOut} className=" rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50">Sign out</button>
       </div>
       <div className="flex gap-1 border-b border-zinc-200">
         {TABS.map((t) => (
@@ -220,6 +258,7 @@ export default function AccountPage() {
         {tab === "Datasets" && <Datasets />}
         {tab === "Alerts" && <Alerts />}
         {tab === "Connections" && <Connections />}
+        {tab === "Team" && <Team />}
       </Section>
     </div>
   );

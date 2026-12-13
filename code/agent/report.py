@@ -6,8 +6,8 @@ import math
 import re
 from typing import Any
 
-from .analysis import (add_days, analyze_comparison, best_segment, breakdown_notes, days_between, fmt_date,
-                       ms_to_ts, reference_review, scope_label, sentences)
+from .analysis import (add_days, analyze_comparison, best_segment, breakdown_notes, days_between,
+                       delivery_days, fmt_date, fmt_days, last_day, ms_to_ts, reference_review, scope_label, sentences)
 from .metrics import _r2
 from .planner import Candidate, Planner
 from .tools import DataStore, Tools, Trace
@@ -192,7 +192,7 @@ class PlanBuilder:
         for a in self.allocs:
             c = a["candidate"]
             for d in c.deliveries:
-                self.ref(d["delivery_id"], f"{c.ad_id} ran in {c.scope.get('region')} on {fmt_date(d['delivery_date'])}: "
+                self.ref(d["delivery_id"], f"{c.ad_id} ran in {c.scope.get('region')} {fmt_days(d)}: "
                                            f"{_money(float(d['spend_usd']))} spend, {d['impressions']:,} impressions, {d['clicks']:,} clicks.")
             for lid in c.ad_cap_ids:
                 lim = next((l for l in self.t.s.limits_by_scope.get(c.scope_id, []) if l["limit_id"] == lid), None)
@@ -635,7 +635,7 @@ class PlanBuilder:
             n, d = c.secondary_num, c.secondary_den
             tol = int(self.limit * d // 100) if self.op == "<=" else int((self.limit * d - 1e-9) // 100)
             span = f" from {c.window_days} days of reports" if c.window_days else ""
-            ddays = len({d["delivery_date"] for d in c.deliveries})
+            ddays = delivery_days(c.deliveries)
             if ddays and ddays <= 3:
                 span += f", and only {ddays} day{'s' if ddays > 1 else ''} of delivery"
             lead = "What would change the plan: " if not out else "Likewise, "
@@ -664,7 +664,7 @@ class PlanBuilder:
         for d in c.deliveries:
             for r in self.t.s.secondary_by_delivery.get(d["delivery_id"], []) + self.t.s.outcomes_by_delivery.get(d["delivery_id"], []):
                 if r["reported_on"] <= self.req["as_of"]:
-                    lags.append(days_between(d["delivery_date"], r["reported_on"]))
+                    lags.append(days_between(last_day(d), r["reported_on"]))
         return max(lags) if lags else (c.window_days or 7)
 
     def _primary_phrase(self) -> str:

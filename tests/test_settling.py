@@ -107,3 +107,15 @@ def test_evaluator_fails_a_plan_that_funds_the_worse_ad(guard):
             assert not bad[2] and verdict == "FAIL", (cid, worse)
             caught += 1
     assert caught >= 20
+
+
+def test_date_ranges_are_described_in_full():
+    head = HEAD.strip() + ",delivery_end_date\n"
+    say = lambda end: client.post("/api/py/uploads/preview", json={"name": "x", "brief": BRIEF, "csv": head + f"a,Ohio,Meta,4000,142,9,142,2026-10-01,2026-11-28,{end}\n"}).json()  # noqa: E731
+    res = say("2026-10-28")
+    assert "day of delivery" not in res["plan"]["rationale"] and "31 days of reports" in res["plan"]["rationale"]
+    (e,) = res["evidence"].values()
+    assert (e["deliveries_from"], e["deliveries_to"]) == ("2026-10-01", "2026-10-28")
+    assert any("from Oct 1 to Oct 28" in r["detail"] for r in res["plan"]["evidence_refs_json"])
+    assert "only 2 days of delivery" in say("2026-10-02")["plan"]["rationale"]
+    assert "only 1 day of delivery" in say("")["plan"]["rationale"]

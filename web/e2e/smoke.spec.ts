@@ -55,6 +55,12 @@ test("upload a CSV and get a plan", async ({ page }) => {
   await expect(page.locator("textarea")).toHaveValue(/ad_id,market/);
   await page.getByRole("button", { name: "Plan it" }).click();
   await expect(page.getByText("Fund ad_1 in California")).toBeVisible();
+  // the same results counted a day after delivery are too new to fund
+  const csv = await page.locator("textarea").inputValue();
+  await page.locator("textarea").fill(csv.replaceAll("2026-11-01", "2026-11-19"));
+  await page.getByRole("button", { name: "Plan it" }).click();
+  await expect(page.getByText("Some results are too new to fund.")).toBeVisible();
+  await expect(page.getByText("Fund ad_1 in California")).toHaveCount(0);
 });
 
 test("team workspace: invite a teammate who joins and sees the review queue", async ({ browser }) => {

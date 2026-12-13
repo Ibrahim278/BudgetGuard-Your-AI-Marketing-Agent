@@ -211,14 +211,14 @@ function Connections() {
           <li key={c.id} className="flex flex-wrap items-center gap-3 py-2">
             <b>{c.platform === "meta" ? "Meta" : c.platform === "google_ads" ? "Google Ads" : "Simulated"}</b> <span className="font-mono">{c.account_id}</span>
             <span className="text-zinc-500">{c.last_sync_at ? `synced ${when(c.last_sync_at)}` : "never synced"}</span>
-            <button className="ml-auto text-xs text-brand hover:underline" onClick={() => setSync({ id: c.id, since: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), until: new Date().toISOString().slice(0, 10), brief: EMPTY_BRIEF, action: "offsite_conversion.fb_pixel_purchase", target: "", settle: 3 })}>Sync results</button>
+            <button className="ml-auto text-xs text-brand hover:underline" onClick={() => setSync({ id: c.id, since: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), until: new Date().toISOString().slice(0, 10), brief: EMPTY_BRIEF, action: "offsite_conversion.fb_pixel_purchase", target: "", settle: 14 })}>Sync results</button>
             <button className="text-xs text-red-700 hover:underline" onClick={async () => { await authFetch(`/api/py/connections/${c.id}`, { method: "DELETE" }); mutate(); }}>Disconnect</button>
             {sync?.id === c.id && (
               <div className="w-full space-y-3 rounded-md bg-zinc-50 p-3">
                 <div className="flex flex-wrap gap-2">
                   <label>From <input type="date" className="rounded-md border border-zinc-300 bg-white px-2 py-1" value={sync.since} onChange={(e) => setSync({ ...sync, since: e.target.value })} /></label>
                   <label>To <input type="date" className="rounded-md border border-zinc-300 bg-white px-2 py-1" value={sync.until} onChange={(e) => setSync({ ...sync, until: e.target.value })} /></label>
-                  <label>Skip last <input type="number" min={0} max={30} className="w-14 rounded-md border border-zinc-300 bg-white px-2 py-1" value={sync.settle} onChange={(e) => setSync({ ...sync, settle: Number(e.target.value) })} /> days (still settling)</label>
+                  <label>Skip last <input type="number" min={0} max={90} className="w-14 rounded-md border border-zinc-300 bg-white px-2 py-1" value={sync.settle} onChange={(e) => setSync({ ...sync, settle: Number(e.target.value) })} /> days (still settling)</label>
                   <label>Save to{" "}
                     <select className="rounded-md border border-zinc-300 bg-white px-2 py-1" value={sync.target} onChange={(e) => setSync({ ...sync, target: e.target.value })}>
                       <option value="">a new dataset</option>

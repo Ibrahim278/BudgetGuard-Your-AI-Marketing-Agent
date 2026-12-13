@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import re
 import sqlite3
 import subprocess
@@ -121,6 +122,110 @@ def stated_shared_cap(req: dict) -> tuple[list[str], float] | None:
 # (recomputed from raw rows). A warning, never a FAIL. Off for the HackerRank report so it reproduces.
 RISK_MIN_OUTCOMES = 30
 RISK_MAX_SHARE = 0.5
+
+
+def cautious_count(n: float) -> float:
+    """A deliberately pessimistic outcome count (one-sided 99%), worked out without the planner's formula."""
+    return max(0.0, n - 2.33 * math.sqrt(n))
+
+
+def better_options_passed_over(raw: Raw, req: dict, allocs: list[dict], metrics: list[dict]) -> list[str]:
+    """Rebuild every fundable option from raw rows and name any that clearly beats a funded one and had room.
+
+    Options are compared on outcome value per dollar (outcomes per dollar when the goal is cost). Without
+    evidence rules the better raw figure wins. With them, an option counts as clearly better only if it has
+    the better raw figure on at least as many settled outcomes, or still wins after a pessimistic haircut,
+    so a lucky small sample is never called better.
+    """
+    q, as_of, budget = req["question"], req["as_of"], float(req["budget_usd"] or 0)
+    op, limit = req["secondary_operator"], float(req["secondary_limit_pct"])
+    net, policy = req["objective"] == "net_value", req.get("evidence_policy")
+    block = bool(re.search(r"no partial blocks|one complete block|full-budget alternatives|use at most one", q, re.I))
+    floor_m = re.search(r"at least (\d+) (?:confirmed|qualifying|settled)", q, re.I)
+    floor = int(floor_m.group(1)) if floor_m else 1
+    incentive = float(req.get("incentive_cost_usd") or 0)
+    values = [(None, {})]
+    for sent in re.split(r"(?<=[.?!])\s+", q):   # "$22 per qualifying unit for ad_09 and $25 for ad_11", perhaps dated
+        pairs = {ad: float(v.replace(",", "")) for v, ad in re.findall(r"\$\s?(\d[\d,]*(?:\.\d+)?)[^$.;]*?\bfor (ad_\d+)", sent)}
+        day = re.search(r"effective on (\d{4}-\d{2}-\d{2})", sent)
+        if pairs and re.search(r"per (?:qualifying )?unit|contribution|value", q, re.I) and (not day or day.group(1) <= as_of):
+            values.append((day.group(1) if day else "", pairs))
+    per_ad = max(values, key=lambda v: v[0] or "")[1]
+    needs_creative = re.search(r"requires the shipped creative to use", q)
+    creative_miss = {(m["ad_variant_id"], m["scope"]["scope_id"]) for m in metrics
+                     if needs_creative and "creative" in json.dumps(m.get("excluded_because") or "")}
+    given: Counter = Counter()
+    for a in allocs:
+        given[(a["ad_variant_id"], a["scope"]["scope_id"])] += float(a["allocation_usd"])
+    in_scope: Counter = Counter()
+    for (_, sid), amt in given.items():
+        in_scope[sid] += amt
+    shared = stated_shared_cap(req)
+
+    options = {}
+    for ad, sid in sorted({(d["ad_id"], d["scope_id"]) for d in raw.dl.values() if d["delivery_date"] <= as_of}):
+        s, a = raw.scopes.get(sid), raw.ads.get(ad)
+        if not s or s["case_id"] != req["case_id"] or s["eligible"] != 1 or not a or a["ad_source"] != "campaign" \
+                or a["campaign_id"] != req["campaign_id"] or (ad, sid) in creative_miss:
+            continue
+        m = raw.ad_metrics(ad, sid, req)
+        if not m["outcomes"] or m["outcomes"] < floor or not m["spend"] or not passes(m["rate"], op, limit):
+            continue
+        lims = [l for l in raw.lim.values() if l["scope_id"] == sid and l["ad_id"] == ad and l["effective_on"] <= as_of and l["reported_on"] <= as_of]
+        lim = max(lims, key=lambda l: (l["effective_on"], l["reported_on"], "provisional" not in (l["reason"] or "").lower(), l["limit_id"]), default=None)
+        worth = per_ad.get(ad, float(req["outcome_value_usd"]) if req.get("outcome_value_usd") else None)
+        stated = re.search(r"contribution (?:is )?\$\s?(\d[\d,]*(?:\.\d+)?)", (lim or {}).get("reason") or "", re.I)
+        if stated:
+            worth = float(stated.group(1).replace(",", ""))
+        if net and worth is None:
+            continue
+        unit = worth - incentive if net else 1.0
+        n, cost = m["outcomes"], m["spend"] / m["outcomes"]
+        if net and not block and n * unit <= m["spend"]:
+            continue   # loses money: never a better choice
+        rooms = [budget] + [float(x) for x in (s["max_spend_usd"], lim and lim["max_spend_usd"]) if x is not None]
+        if lim and lim["remaining_capacity"] is not None:
+            rooms.append(lim["remaining_capacity"] * cost)
+        if policy:
+            rooms.append(budget * min(1.0, n / int(policy["full_outcomes"])))
+        o = {"n": n, "cost": cost, "per_dollar": n * unit / m["spend"], "rooms": rooms, "scope_cap": s["max_spend_usd"]}
+        if block and lim and lim["max_spend_usd"]:
+            price = float(lim["max_spend_usd"])
+            got = math.floor(price * n / m["spend"] + 1e-9)
+            o |= {"price": price, "result": (got * unit - price, got) if net else (got, -price)}
+        options[(ad, sid)] = o
+
+    name = lambda k: f"{k[0]} in {k[1]}"  # noqa: E731
+    found = []
+    for f, amt in given.items():
+        mine = options.get(f)
+        if not mine or amt <= 0:
+            continue   # an option that doesn't qualify at all is caught by the other checks
+        for b, o in options.items():
+            if b == f:
+                continue
+            if block:
+                if "price" in o and "price" in mine and o["price"] <= min(o["rooms"]) + 1e-9 and o["result"] > mine["result"]:
+                    found.append(f"{name(b)} returns more than {name(f)} for the block it would book")
+                continue
+            if policy:
+                clear = o["per_dollar"] > mine["per_dollar"] * (1 + 1e-6) and o["n"] >= mine["n"] or \
+                    o["per_dollar"] * cautious_count(o["n"]) / o["n"] > mine["per_dollar"] * (1 + 1e-6)
+            else:
+                clear = o["per_dollar"] > mine["per_dollar"] * (1 + 1e-6)
+            if not clear:
+                continue
+            # room left for the better option if this money moved to it
+            room = min(o["rooms"]) - given[b]
+            if o["scope_cap"] is not None:
+                room = min(room, float(o["scope_cap"]) - in_scope[b[1]] + (amt if b[1] == f[1] else 0))
+            if shared and b[0] in shared[0]:
+                used = sum(v for k, v in given.items() if k[0] in shared[0])
+                room = min(room, shared[1] - used + (amt if f[0] in shared[0] else 0))
+            if room >= 1:
+                found.append(f"{name(b)} costs ${o['cost']:.2f} per outcome on {o['n']} and had room for ${min(room, amt):.0f} more, but "
+                             f"{name(f)} at ${mine['cost']:.2f} on {mine['n']} got ${amt:.0f}")
+    return found
 
 
 def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: set[str], risk: bool = False) -> dict:
@@ -261,6 +366,8 @@ def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: 
         if re.search(qpat, req["question"], re.I):
             chk("Reasoning", f"rationale answers the '{qpat.split('|')[0]}' ask", re.search(apat, row["rationale"]))
     if risk and budget > 0:
+        passed_over = better_options_passed_over(raw, req, allocs, metrics)
+        chk("Decision", "no clearly better option with room passed over for a worse one", not passed_over, "; ".join(passed_over[:3]))
         concentrated = []
         for a in allocs:
             amt = float(a["allocation_usd"])

@@ -234,7 +234,7 @@ def _respond(req: dict, overrides: dict, res: dict) -> dict[str, Any]:
     }
 
 
-def _evidence_and_freshness(data_store, req: dict, row: dict, evaluation: dict, loud: bool = False) -> dict:
+def _evidence_and_freshness(data_store, req: dict, row: dict, evaluation: dict, loud: bool = False, settle_days: int = 0) -> dict:
     """Evidence beside each option, and a check that a funded ad's guardrail data matches its outcomes.
     Your own data (loud=True): a stale or partial guardrail FAILs the plan. Demo cases: a warning, so the
     HackerRank plans stay comparable with their submitted verdicts."""
@@ -242,8 +242,13 @@ def _evidence_and_freshness(data_store, req: dict, row: dict, evaluation: dict, 
     stale = evidence_mod.stale_funded(ev_rows)
     checks = evaluation["checks"] + [{"area": "Decision", "name": "guardrail data covers the same deliveries and dates as the outcomes",
                                       "ok": not stale, "detail": "; ".join(stale)}]
+    young = []
+    if settle_days:   # own data only: re-read the window from the records the plan used
+        young = evidence_mod.unsettled_funded(ev_rows, settle_days)
+        checks.append({"area": "Decision", "name": f"funded ads' guardrail counts had at least {settle_days} days to arrive",
+                       "ok": not young, "detail": "; ".join(young)})
     verdict = evaluation["verdict"]
-    if stale:
+    if stale or young:
         verdict = "FAIL" if loud else ("PASS_WITH_WARNINGS" if verdict == "PASS" else verdict)
     return {"evidence": ev_rows, "evaluation": {"verdict": verdict, "checks": checks}}
 
@@ -516,7 +521,9 @@ def _plan_upload(brief: dict, rows: list[dict], overrides: dict) -> dict:
             "ads": {a["ad_variant_id"]: _ad_view(up_store.ads[a["ad_variant_id"]]) for a in row["decision_metrics_json"] if a["ad_variant_id"] in up_store.ads},
             "plan": row, "trace": res["trace"], "confidence": insights.annotate_confidence(row),
             "expected": insights.expected_results(row),
-            **_evidence_and_freshness(up_store, req, row, _evaluate_on(up_dir, req, row, res["trace"]), loud=True)}
+            "settling": {k: v for k, v in uploader.settling(brief, rows).items() if k != "rows"},
+            **_evidence_and_freshness(up_store, req, row, _evaluate_on(up_dir, req, row, res["trace"]), loud=True,
+                                      settle_days=int(brief.get("settle_days", uploader.SETTLE_DAYS)))}
 
 
 def _evaluate_on(data_dir: Path, req: dict, row: dict, trace: dict) -> dict:

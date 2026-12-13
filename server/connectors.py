@@ -22,8 +22,6 @@ META_VERSION = os.environ.get("META_GRAPH_VERSION", "v24.0")
 GOOGLE_ADS_VERSION = os.environ.get("GOOGLE_ADS_API_VERSION", "v26")
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 
-SETTLE_DAYS = int(os.environ.get("SPENDGUARD_SETTLE_DAYS", "3"))
-
 HttpFn = Callable[[str, str, dict, bytes | None], dict]
 
 
@@ -43,16 +41,16 @@ def _http(method: str, url: str, headers: dict, body: bytes | None) -> Any:
         raise ConnectorError(f"could not reach {urllib.parse.urlparse(url).netloc}: {exc.reason}") from exc
 
 
-def settled_until(until: str, settle_days: int | None = None, today: date | None = None) -> str:
+def settled_until(until: str, settle_days: int, today: date | None = None) -> str:
     """Last day safe to plan on. Meta and Google keep revising the newest days (late
-    conversions, invalid-click refunds), so days inside the settling window are skipped."""
-    days = SETTLE_DAYS if settle_days is None else max(0, int(settle_days))
-    last = (today or date.today()) - timedelta(days=days)
+    conversions, invalid-click refunds) and returns take longer still, so days inside the settling window are skipped."""
+    last = (today or date.today()) - timedelta(days=max(0, int(settle_days)))
     return min(date.fromisoformat(until), last).isoformat()
 
 
-def merge_protected(old_rows: list[dict], new_rows: list[dict]) -> list[dict]:
-    """Keep guardrail counts (uploaded by CSV) when a sync refreshes spend and outcomes."""
+def merge_protected(old_rows: list[dict], new_rows: list[dict], counted_on: str | None = None) -> list[dict]:
+    """Keep guardrail counts (uploaded by CSV) when a sync refreshes spend and outcomes.
+    counted_on dates old counts that carry no date of their own, so they never look freshly counted."""
     keep = {(r["ad_id"], r["market"]): r for r in old_rows if r.get("guardrail_denominator") is not None}
     out = []
     for r in new_rows:
@@ -60,7 +58,7 @@ def merge_protected(old_rows: list[dict], new_rows: list[dict]) -> list[dict]:
         if old and r.get("guardrail_denominator") is None:
             # keep the old report date too, so the freshness check can see the counts are older than the outcomes
             r = {**r, "guardrail_numerator": old.get("guardrail_numerator"), "guardrail_denominator": old["guardrail_denominator"],
-                 "guardrail_reported_on": old.get("guardrail_reported_on") or old.get("reported_on")}
+                 "guardrail_reported_on": old.get("guardrail_reported_on") or old.get("reported_on") or counted_on}
         out.append(r)
     return out
 
@@ -113,7 +111,8 @@ def meta_rows(creds: dict, settings: dict, http: HttpFn = _http) -> list[dict]:
                 "os": "", "language": "", "spend_usd": float(r.get("spend") or 0), "outcomes": outcomes,
                 "impressions": float(r.get("impressions") or 0), "clicks": float(r.get("clicks") or 0),
                 "max_spend_usd": None, "guardrail_numerator": None, "guardrail_denominator": None,
-                "delivery_date": settings["since"], "reported_on": settings["until"],
+                "delivery_date": settings["since"], "delivery_end_date": settings["until"],
+        "reported_on": settings.get("read_on") or settings["until"],
             })
         url = (data.get("paging") or {}).get("next")
         pages += 1
@@ -204,7 +203,8 @@ def google_ads_rows(creds: dict, settings: dict, http: HttpFn = _http) -> list[d
         "ad_id": f"gads_{ad_id}", "ad_copy": v["name"], "cta": "", "market": campaign, "country": "", "platform": "Google Ads",
         "audience": "", "channel": network.lower(), "os": "", "language": "", "spend_usd": round(v["spend"], 2),
         "outcomes": round(v["conv"]), "impressions": v["imp"], "clicks": v["clk"], "max_spend_usd": None,
-        "guardrail_numerator": None, "guardrail_denominator": None, "delivery_date": settings["since"], "reported_on": settings["until"],
+        "guardrail_numerator": None, "guardrail_denominator": None, "delivery_date": settings["since"], "delivery_end_date": settings["until"],
+        "reported_on": settings.get("read_on") or settings["until"],
     } for (ad_id, campaign, network), v in sorted(agg.items())]
 
 
@@ -228,7 +228,8 @@ def simulated_rows(creds: dict, settings: dict, http: HttpFn = _http) -> list[di
                     "audience": "Simulated audience", "channel": platform.lower(), "os": "", "language": "en-US",
                     "spend_usd": spend, "outcomes": outcomes, "impressions": clicks * 38, "clicks": clicks,
                     "max_spend_usd": None, "guardrail_numerator": round(outcomes * (.03 + .015 * i)), "guardrail_denominator": outcomes,
-                    "delivery_date": settings["since"], "reported_on": settings["until"]})
+                    "delivery_date": settings["since"], "delivery_end_date": settings["until"],
+        "reported_on": settings.get("read_on") or settings["until"]})
     return out
 
 

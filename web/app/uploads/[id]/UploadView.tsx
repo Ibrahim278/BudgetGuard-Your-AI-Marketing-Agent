@@ -11,6 +11,7 @@ import { EvidenceGuard } from "@/components/EvidenceGuard";
 import { FundedEvidence } from "@/components/FundedEvidence";
 import { PlanDetails } from "@/components/PlanDetails";
 import { ReviewPanel } from "@/components/ReviewPanel";
+import { SettlingNotice } from "@/components/SettlingNotice";
 import { SignInCard } from "@/components/SignIn";
 import { ErrorBox, Loading, Section } from "@/components/ui";
 
@@ -54,6 +55,7 @@ export default function UploadView() {
       <Section title="Recommended budget split" aside={<span className="text-sm text-zinc-500">about {data.expected.expected_outcomes} expected outcomes</span>}>
         <AllocationChart allocations={data.plan.allocations_json} unallocated={data.plan.unallocated_budget_usd} budget={Number(data.request.budget_usd)} scopes={data.scopes} />
         <FundedEvidence data={data} />
+        <SettlingNotice data={data} />
       </Section>
       <ReviewPanel caseId={`upload:${id}`} scenario={{ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit, evidence_guard: guard }} />
       <PlanDetails data={data} />

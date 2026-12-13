@@ -1,6 +1,7 @@
 """Routes that need a signed-in user: reviews, comments, history, uploads, alerts, connectors."""
 
 import os
+from datetime import date
 from typing import Any, Callable
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
@@ -247,7 +248,7 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
         brief: dict | None = None
         outcome_action: str | None = None
         upload_id: str | None = None          # refresh this saved upload instead of making a new one
-        settle_days: int | None = Field(None, ge=0, le=30)
+        settle_days: int | None = Field(None, ge=0, le=90)
 
     @r.post("/connections/{conn_id}/sync")
     def sync(conn_id: str, body: SyncIn, user: dict = Depends(current_member)) -> dict:
@@ -260,13 +261,17 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
             target = db.get("uploads", body.upload_id, workspace_id=user["workspace_id"])
             if not target:
                 raise HTTPException(404, "upload not found")
-        settle = body.settle_days if body.settle_days is not None else (c.get("settings") or {}).get("settle_days")
+        # one settling period for both: which days to read, and how long returns get to arrive
+        base = body.brief or (target or {}).get("brief") or {}
+        settle = next((int(v) for v in (body.settle_days, (c.get("settings") or {}).get("settle_days"), base.get("settle_days"))
+                       if v is not None), up.SETTLE_DAYS)
+        today = date.today().isoformat()
         until = cx.settled_until(body.until, settle)
         if until < body.since:
             raise HTTPException(422, f"Every day in that range is still settling; the last settled day is {until}")
         try:
-            brief = up.validate_brief({**(body.brief or (target or {}).get("brief") or {}), "as_of": until})
-            settings: dict[str, Any] = {**(c.get("settings") or {}), "account_id": c["account_id"], "since": body.since, "until": until}
+            brief = up.validate_brief({**base, "as_of": today, "settle_days": settle})
+            settings: dict[str, Any] = {**(c.get("settings") or {}), "account_id": c["account_id"], "since": body.since, "until": until, "read_on": today}
             if body.outcome_action:
                 settings["outcome_action"] = body.outcome_action
             rows = cx.FETCHERS[c["platform"]](cx.unseal(c["secret"]) if c["secret"] else {}, settings)
@@ -279,7 +284,8 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
         db.patch("connections", conn_id, last_sync_at=db.now())
         info = {"settled_until": until, "skipped_settling_days": body.until != until}
         if target:
-            rows = cx.merge_protected(target["rows"], rows)
+            old_day = str((target.get("brief") or {}).get("as_of") or "")
+            rows = cx.merge_protected(target["rows"], rows, old_day if "" < old_day < "2100" else str(target["created_at"])[:10])
             db.patch("uploads", target["id"], rows=rows, brief=brief)
             return {**{k: v for k, v in target.items() if k != "rows"}, "brief": brief, "row_count": len(rows), **info}
         name = f"{c['platform']} {c['account_id']} {body.since}..{until}"

@@ -37,7 +37,9 @@ def evidence_rows(store, req: dict, plan: dict) -> dict[str, dict]:
             if secs:
                 g_dels.add(d["delivery_id"])
                 g_dates.append(max(s["reported_on"] for s in secs))
-                window = window or next((s["window_days"] for s in secs if s.get("window_days")), None)
+                latest = max(secs, key=lambda s: s["reported_on"])
+                if latest.get("window_days") is not None:   # the shortest window is the one to worry about
+                    window = latest["window_days"] if window is None else min(window, latest["window_days"])
             if outs and secs:   # same delivery: how much older is its guardrail report than its outcome report?
                 lags.append((_days(max(o["reported_on"] for o in outs), max(s["reported_on"] for s in secs)), d["delivery_id"]))
         row = {
@@ -60,6 +62,12 @@ def evidence_rows(store, req: dict, plan: dict) -> dict[str, dict]:
         row["fresh"] = not row["issues"]
         out[f"{ad}|{sid}"] = row
     return out
+
+
+def unsettled_funded(evidence: dict[str, dict], settle_days: int) -> list[str]:
+    return [f"{k.replace('|', ' in ')}: guardrail counted {v['guardrail_window_days'] if v['guardrail_window_days'] is not None else 'an unknown number of'} "
+            f"days after delivery" for k, v in evidence.items()
+            if v["funded"] and (v["guardrail_window_days"] is None or v["guardrail_window_days"] < settle_days)]
 
 
 def stale_funded(evidence: dict[str, dict]) -> list[str]:

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { jsonOrThrow, useAuth, useAuthed } from "@/lib/auth";
-import { Loading } from "@/components/ui";
+import { LoadError, Loading } from "@/components/ui";
 
 export type Workspace = { id: string; name: string; role: "owner" | "admin" | "member"; personal: boolean };
 type WorkspaceList = { current: string; header_valid: boolean; workspaces: Workspace[] };
@@ -53,6 +53,7 @@ export function Team() {
   const [link, setLink] = useState("");
   const [err, setErr] = useState("");
   const inp = "rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm";
+  if (ws.error || members.error) return <LoadError error={ws.error ?? members.error} />;
   if (!ws.current || !members.data) return <Loading />;
   const admin = ws.current.role !== "member";
   const run = async (fn: () => Promise<unknown>) => {

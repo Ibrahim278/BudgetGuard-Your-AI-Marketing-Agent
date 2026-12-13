@@ -6,7 +6,7 @@ import { jsonOrThrow, useAuth, useAuthed } from "@/lib/auth";
 import { BriefForm, EMPTY_BRIEF, type Brief } from "@/components/BriefForm";
 import { SignInCard } from "@/components/SignIn";
 import { Team, WorkspaceSwitcher } from "@/components/Team";
-import { Loading, Section } from "@/components/ui";
+import { LoadError, Loading, Section } from "@/components/ui";
 
 type Review = { id: string; case_id: string; status: string; comment: string | null; created_at: string; snapshot: { budget_usd: string; unallocated_usd: number } };
 type Upload = { id: string; name: string; source: string; created_at: string; row_count: number; brief: { brand: string; budget_usd: number } };
@@ -19,7 +19,8 @@ const caseHref = (id: string) => (id.startsWith("upload:") ? `/uploads/${id.slic
 const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 
 function History() {
-  const { data } = useAuthed<Review[]>("/api/py/reviews?mine=true");
+  const { data, error } = useAuthed<Review[]>("/api/py/reviews?mine=true");
+  if (error) return <LoadError error={error} />;
   if (!data) return <Loading />;
   if (!data.length) return <p className="text-sm text-zinc-500">Decisions you make on plans appear here.</p>;
   return (
@@ -39,7 +40,8 @@ function History() {
 
 function Datasets() {
   const { authFetch } = useAuth();
-  const { data, mutate } = useAuthed<Upload[]>("/api/py/uploads");
+  const { data, error, mutate } = useAuthed<Upload[]>("/api/py/uploads");
+  if (error) return <LoadError error={error} />;
   if (!data) return <Loading />;
   return (
     <div className="space-y-3">
@@ -65,7 +67,7 @@ function Datasets() {
 function Alerts() {
   const { authFetch } = useAuth();
   const { data: clients } = useClients();
-  const { data, mutate } = useAuthed<Alert[]>("/api/py/alerts");
+  const { data, error, mutate } = useAuthed<Alert[]>("/api/py/alerts");
   const { data: uploads } = useAuthed<Upload[]>("/api/py/uploads");
   const [f, setF] = useState({ campaign_id: "", kind: "cushion_below", threshold: 1, webhook_url: "" });
   const [err, setErr] = useState("");
@@ -125,7 +127,7 @@ function Alerts() {
       </form>
       {own && <p className="text-xs text-zinc-500">Approve a plan on the dataset&apos;s page first. When a sync brings new results that would move money, this alert fires.</p>}
       {err && <p className="text-sm text-red-700">{err}</p>}
-      {!data ? <Loading /> : (
+      {error ? <LoadError error={error} /> : !data ? <Loading /> : (
         <ul className="divide-y divide-zinc-100 text-sm">
           {data.map((a) => (
             <li key={a.id} className="flex flex-wrap items-center gap-3 py-2">
@@ -146,7 +148,7 @@ function Alerts() {
 
 function Connections() {
   const { authFetch, features } = useAuth();
-  const { data, mutate } = useAuthed<Conn[]>("/api/py/connections");
+  const { data, error, mutate } = useAuthed<Conn[]>("/api/py/connections");
   const [platform, setPlatform] = useState<Platform>(features && !features.connectors ? "simulated" : "meta");
   const [googleAuth, setGoogleAuth] = useState<"service_account" | "oauth">("service_account");
   const [account, setAccount] = useState("");
@@ -207,6 +209,7 @@ function Connections() {
       {err && <p className="text-sm text-red-700">{err}</p>}
       {msg && <p className="text-sm text-green-700">{msg}</p>}
       <ul className="divide-y divide-zinc-100 text-sm">
+        {error && <li><LoadError error={error} /></li>}
         {data?.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center gap-3 py-2">
             <b>{c.platform === "meta" ? "Meta" : c.platform === "google_ads" ? "Google Ads" : "Simulated"}</b> <span className="font-mono">{c.account_id}</span>

@@ -124,6 +124,10 @@ export type PlanResponse = {
   confidence: Record<string, Confidence>;
   expected: { expected_outcomes: number; expected_value_usd: number };
   evidence?: Record<string, Evidence>;
+  settling?: {
+    days: number;
+    waiting: { ad_id: string; market: string; platform: string; mode: "pending" | "skipped"; delivered_to: string | null; counted_on: string | null; ready_on: string | null }[];
+  };
 };
 
 export type Evidence = {

@@ -15,8 +15,8 @@ BRIEF = {"brand": "Audit Shoes", "goal": "Sell trainers", "budget_usd": 1000, "s
          "secondary_metric": "return rate", "secondary_limit_pct": 10}
 # ad_a: 6 orders at $5 each, 0/6 returns. ad_b: 400 orders at $10 each, 200/4000 returns.
 CSV = ("ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,reported_on,delivery_date\n"
-       "ad_a,California,Facebook,30,6,0,6,2026-11-20,2026-11-10\n"
-       "ad_b,New York,Facebook,4000,400,200,4000,2026-11-20,2026-11-10\n")
+       "ad_a,California,Facebook,30,6,0,6,2026-11-20,2026-11-01\n"
+       "ad_b,New York,Facebook,4000,400,200,4000,2026-11-20,2026-11-01\n")
 
 
 def split(res):
@@ -52,7 +52,7 @@ def test_cap_grows_with_settled_outcomes():
     """Only the thin ad qualifies: it gets n/30 of the budget, more as outcomes settle."""
     def plan_for(n):
         csv = ("ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,reported_on,delivery_date\n"
-               f"ad_a,California,Facebook,{5 * n},{n},0,{n},2026-11-20,2026-11-10\n")
+               f"ad_a,California,Facebook,{5 * n},{n},0,{n},2026-11-20,2026-11-01\n")
         u = client.post("/api/py/uploads", headers=H, json={"name": f"n{n}", "brief": BRIEF, "csv": csv}).json()
         return client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={"evidence_guard": True}).json()
     six, fifteen, forty = plan_for(6), plan_for(15), plan_for(40)
@@ -80,7 +80,7 @@ def test_evaluator_flags_thin_concentration_on_its_own():
 def test_evidence_beside_each_dollar_and_stale_guardrail_fails_loudly():
     """Outcomes restated weeks after the guardrail report: the plan FAILs on your own data."""
     csv = ("ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,reported_on,delivery_date\n"
-           "ad_b,New York,Facebook,4000,400,200,4000,2026-11-20,2026-11-10\n")
+           "ad_b,New York,Facebook,4000,400,200,4000,2026-11-20,2026-11-01\n")
     u = client.post("/api/py/uploads", headers=H, json={"name": "fresh", "brief": BRIEF, "csv": csv}).json()
     res = client.post(f"/api/py/uploads/{u['id']}/plan", headers=H, json={}).json()
     ev = next(v for v in res["evidence"].values() if v["funded"])

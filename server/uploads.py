@@ -6,20 +6,26 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import sqlite3
 import tempfile
+from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 REQUIRED = ["ad_id", "market", "platform", "spend_usd", "outcomes"]
 OPTIONAL = ["ad_copy", "cta", "country", "audience", "channel", "os", "language", "max_spend_usd",
-            "guardrail_numerator", "guardrail_denominator", "reported_on", "delivery_date", "impressions", "clicks", "guardrail_reported_on"]
+            "guardrail_numerator", "guardrail_denominator", "reported_on", "delivery_date", "impressions", "clicks", "guardrail_reported_on",
+            "delivery_end_date"]
+DATES = ["reported_on", "delivery_date", "guardrail_reported_on", "delivery_end_date"]
+# Days returns, cancellations and the like get to arrive before a guardrail rate counts as settled.
+SETTLE_DAYS = int(os.environ.get("SPENDGUARD_SETTLE_DAYS", "14"))
 TEMPLATE = ",".join(REQUIRED + OPTIONAL) + "\n" + (
-    "ad_1,California,Facebook,420,61,Try the new trainer,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,22,380,2026-11-20,2026-11-10,52000,1300,\n"
-    "ad_2,California,Facebook,410,48,Built for everyday miles,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,17,350,2026-11-20,2026-11-10,50000,1100,\n"
-    "ad_1,New York,Instagram,300,30,Try the new trainer,Shop Now,US,adults 25-44,instagram_feed,iOS,en-US,100,25,240,2026-11-20,2026-11-10,40000,900,\n")
+    "ad_1,California,Facebook,420,61,Try the new trainer,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,22,380,2026-11-20,2026-11-01,52000,1300,,\n"
+    "ad_2,California,Facebook,410,48,Built for everyday miles,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,17,350,2026-11-20,2026-11-01,50000,1100,,\n"
+    "ad_1,New York,Instagram,300,30,Try the new trainer,Shop Now,US,adults 25-44,instagram_feed,iOS,en-US,100,25,240,2026-11-20,2026-11-01,40000,900,,\n")
 
 OBJECTIVES = {"cost_per_outcome", "net_value"}
 OPERATORS = {"<=", "<", ">=", ">"}
@@ -40,6 +46,13 @@ def _f(v: Any, name: str, row: int, required: bool = False) -> float | None:
         raise UploadError(f"row {row}: {name} must be a number, got {v!r}") from exc
 
 
+def _date(v: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(v)) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(v)) else None
+    except ValueError:
+        return None
+
+
 def parse_csv(text: str) -> list[dict]:
     rdr = csv.DictReader(io.StringIO(text.strip()))
     cols = [c.strip() for c in (rdr.fieldnames or [])]
@@ -58,6 +71,9 @@ def parse_csv(text: str) -> list[dict]:
             out[k] = _f(out[k], k, i)
         if out["guardrail_numerator"] is not None and (out["guardrail_denominator"] or 0) < out["guardrail_numerator"]:
             raise UploadError(f"row {i}: guardrail_numerator cannot exceed guardrail_denominator")
+        for k in DATES:
+            if out[k] and _date(out[k]) is None:
+                raise UploadError(f"row {i}: {k} must be a date like 2026-11-20, got {out[k]!r}")
         if not re.fullmatch(r"[A-Za-z0-9_\-]{1,40}", out["ad_id"]):
             raise UploadError(f"row {i}: ad_id should be letters, digits, - or _")
         rows.append(out)
@@ -79,7 +95,8 @@ def validate_brief(b: dict) -> dict:
         "secondary_metric": re.sub(r"[^a-z0-9_]+", "_", str(b.get("secondary_metric") or "").lower()).strip("_"),
         "secondary_operator": b.get("secondary_operator") or "<=",
         "secondary_limit_pct": float(b.get("secondary_limit_pct") or 0),
-        "as_of": str(b.get("as_of") or "2100-01-01"),
+        "as_of": str(b.get("as_of") or date.today().isoformat()),
+        "settle_days": SETTLE_DAYS if b.get("settle_days") in (None, "") else int(b["settle_days"]),
         "question": str(b.get("question") or "").strip()[:1000],
     }
     if not out["brand"]:
@@ -92,7 +109,9 @@ def validate_brief(b: dict) -> dict:
         raise UploadError("net_value needs outcome_value_usd")
     if out["secondary_operator"] not in OPERATORS:
         raise UploadError("secondary_operator must be <=, <, >= or >")
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", out["as_of"]):
+    if not 0 <= out["settle_days"] <= 90:
+        raise UploadError("settle_days must be between 0 and 90")
+    if _date(out["as_of"]) is None:
         raise UploadError("as_of must be YYYY-MM-DD")
     return out
 
@@ -107,6 +126,44 @@ SCHEMA = {
     "ab_tests": "comparison_id TEXT, arm_id TEXT, delivery_id TEXT, assignment_method TEXT, changed_element TEXT, held_fixed TEXT, reported_on TEXT",
     "video_segment_metrics": "segment_report_id TEXT PRIMARY KEY, delivery_id TEXT, segment_start_ms INTEGER, segment_end_ms INTEGER, playbacks_at_start INTEGER, playbacks_at_end INTEGER, cta_clicks INTEGER, reported_on TEXT",
 }
+
+def _scope_key(r: dict) -> tuple:
+    return (r["market"], r["platform"], r.get("channel") or "", r.get("audience") or "")
+
+
+def settling(brief: dict, rows: list[dict]) -> dict:
+    """Which rows' guardrail counts are too new to trust.
+
+    Returns arrive days after the order, so a guardrail counted one day after delivery always looks
+    good. A row is settled once its guardrail was counted at least settle_days after its last delivery
+    day. If an ad has settled rows in a market, its newer rows are left out of the plan; if it has none,
+    its guardrail is pending and nothing is spent on it there.
+    """
+    days = int(brief.get("settle_days", SETTLE_DAYS))
+    out: dict[str, Any] = {"days": days, "rows": {}, "waiting": []}
+    if not brief.get("secondary_metric") or days == 0:
+        return out
+    default_report = brief["as_of"] if brief["as_of"] < "2100" else ""   # counts are as of the brief unless dated
+    late, has_settled = {}, set()
+    for i, r in enumerate(rows):
+        if r.get("guardrail_numerator") is None:
+            continue
+        key = (r["ad_id"], *_scope_key(r))
+        end = _date(r.get("delivery_end_date") or r.get("delivery_date") or "")
+        counted = _date(r.get("guardrail_reported_on") or r.get("reported_on") or default_report)
+        if end and counted and (counted - end).days >= days:
+            has_settled.add(key)
+        else:
+            late[i] = (key, end, counted)
+    for i, (key, end, counted) in late.items():
+        mode = "skipped" if key in has_settled else "pending"
+        ready = (end + timedelta(days=days)).isoformat() if end else None
+        out["rows"][i] = {"mode": mode, "ready": ready}
+        out["waiting"].append({"ad_id": key[0], "market": key[1], "platform": key[2], "mode": mode,
+                               "delivered_to": end.isoformat() if end else None,
+                               "counted_on": counted.isoformat() if counted else None, "ready_on": ready})
+    return out
+
 
 CASE_ID, CAMPAIGN_ID = "upload_case", "upload_campaign"
 
@@ -131,8 +188,12 @@ def _materialize(key: str, payload: str) -> str:
     scopes: dict[tuple, str] = {}
     caps: dict[str, float] = {}
     ads_seen = set()
+    unsettled = settling(brief, rows)["rows"]
     for i, r in enumerate(rows, start=1):
-        key2 = (r["market"], r["platform"], r.get("channel") or "", r.get("audience") or "")
+        wait = unsettled.get(i - 1)
+        if wait and wait["mode"] == "skipped":
+            continue
+        key2 = _scope_key(r)
         if key2 not in scopes:
             sid = f"scope_{len(scopes) + 1}"
             scopes[key2] = sid
@@ -148,15 +209,18 @@ def _materialize(key: str, payload: str) -> str:
                                (r["ad_id"], CAMPAIGN_ID, r.get("ad_copy") or "", r.get("cta") or "", "", "campaign", brief["brand"]))
         did = f"delivery_{i}"
         day = r.get("delivery_date") or brief["as_of"]
-        rep = r.get("reported_on") or day
+        rep = r.get("reported_on") or (brief["as_of"] if brief["as_of"] < "2100" else day)
         dbs["delivery_report"].execute("insert into delivery_report values (?,?,?,?,?,?,?,?,?)", (
             did, sid, day, int(r.get("impressions") or 0), int(r.get("clicks") or 0), None, None, r["spend_usd"], r["ad_id"]))
         dbs["outcome_reports"].execute("insert into outcome_reports values (?,?,?,?,?,?,?,?)", (
             f"outcome-report_{i}", did, brief["success_event"], "outcome", int(r["outcomes"]), rep, None, None))
         if brief["secondary_metric"] and r.get("guardrail_numerator") is not None:
+            counted = r.get("guardrail_reported_on") or rep
+            end, got = _date(r.get("delivery_end_date") or r.get("delivery_date") or ""), _date(counted)
+            window = max(0, (got - end).days) if end and got else None   # days the counts had to arrive
             dbs["secondary_reports"].execute("insert into secondary_reports values (?,?,?,?,?,?,?,?)", (
-                f"secondary-report_{i}", did, brief["secondary_metric"], int(r["guardrail_numerator"]),
-                int(r["guardrail_denominator"]), 7, r.get("guardrail_reported_on") or rep, None))
+                f"secondary-report_{i}", did, brief["secondary_metric"], None if wait else int(r["guardrail_numerator"]),
+                int(r["guardrail_denominator"]), window, counted, wait and wait["ready"]))
     for sid, cap in caps.items():
         dbs["case_scopes"].execute("update case_scopes set max_spend_usd=? where scope_id=?", (cap, sid))
     for c in dbs.values():

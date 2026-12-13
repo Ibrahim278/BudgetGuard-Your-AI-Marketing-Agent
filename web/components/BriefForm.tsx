@@ -11,6 +11,7 @@ export type Brief = {
   secondary_operator: string;
   secondary_limit_pct: number;
   as_of: string;
+  settle_days: number;
 };
 
 export const EMPTY_BRIEF: Brief = {
@@ -23,6 +24,7 @@ export const EMPTY_BRIEF: Brief = {
   secondary_operator: "<=",
   secondary_limit_pct: 8,
   as_of: new Date().toISOString().slice(0, 10),
+  settle_days: 14,
 };
 
 export function BriefForm({ value, onChange, hideDate }: { value: Brief; onChange: (b: Brief) => void; hideDate?: boolean }) {
@@ -55,6 +57,12 @@ export function BriefForm({ value, onChange, hideDate }: { value: Brief; onChang
           <span className="self-center">%</span>
         </span>
       </label>
+      {!hideDate && (
+        <label title="Days returns, cancellations and the like get to arrive before the guardrail counts as settled">
+          Days for returns to arrive
+          <input type="number" min={0} max={90} className={inp} value={value.settle_days} onChange={(e) => set({ settle_days: Number(e.target.value) })} />
+        </label>
+      )}
       {!hideDate && <label>Results as of<input type="date" className={inp} value={value.as_of} onChange={(e) => set({ as_of: e.target.value })} /></label>}
     </div>
   );

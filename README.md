@@ -118,12 +118,22 @@ queries and grades each plan:
 | Format | JSON cells are arrays of objects, header and case coverage |
 | Evidence | brief and all scopes retrieved, every cited source exists, nothing after `as_of`, reported metrics match a recomputation |
 | Reasoning | funded options have settled results inside the limit, A/B arm figures match, credit only for an isolated change, tests fully specified |
-| Decision | allocations reconcile to budget; eligibility, caps and ad limits respected; no qualifying option with room left unfunded |
+| Decision | allocations reconcile to budget; eligibility, caps and ad limits respected; no qualifying option with room left unfunded; no clearly better option with room passed over for a worse one (ranked again from raw rows) |
 | Risk | no more than 50% of a budget rests on an ad with under 30 settled outcomes (a warning, independent of the planner's rules) |
 
 A failed Decision check fails the plan. The web app runs the evaluator on every plan and what-if, and adds a
 **guardrail freshness check**: guardrail counts must cover the same deliveries as the outcomes and be no more than 7 days
 older, or a plan on your own data fails.
+
+**Settling period** (your own clients, 14 days unless the brief says otherwise): returns and cancellations arrive days after
+the order, so a guardrail counted too soon after delivery always looks good. Until its counts have had the full period, an
+ad's guardrail is pending and nothing is spent on it there. If the ad also has older, settled results, it is planned on those alone.
+The plan names each result it is waiting for and when fresh counts can be used. A row with no `delivery_date` is held too.
+
+**Ranking check**: the evaluator rebuilds the list of fundable options from raw rows and re-ranks them itself. A plan fails
+if a clearly better option had room but the money went to a worse one. In a mutation test it caught all 285 plans with a
+worse ad swapped in, and raised no false alarm on 2,685 plans across changed budgets and limits. With the evidence rules
+on, it caught 254 of 257; the other 3 were close calls where the swapped-in ad had more outcomes behind it.
 
 **Evidence rules** (on for your own clients, switchable per plan): an ad with *n* settled outcomes gets at most *n*/30 of
 the budget, and ads rank on a cautious cost per outcome (a Poisson lower bound on outcomes) instead of the raw average,
@@ -290,7 +300,7 @@ no model calls.
 | `SPENDGUARD_WEB_LLM=on` + `SPENDGUARD_ANTHROPIC_API_KEY` | Claude for questions and explanations (`SPENDGUARD_WEB_MODEL`, default `claude-sonnet-5-5`) |
 | `SPENDGUARD_EVIDENCE_FULL_OUTCOMES` | Settled outcomes needed for full funding under the evidence rules (default 30) |
 | `SPENDGUARD_GUARDRAIL_STALE_DAYS` | How much older guardrail data may be than the outcomes (default 7) |
-| `SPENDGUARD_SETTLE_DAYS` | Newest days a sync skips while platforms revise them (default 3) |
+| `SPENDGUARD_SETTLE_DAYS` | Default settling period: how long guardrail counts get to arrive, and the newest days a sync skips (default 14) |
 | `META_GRAPH_VERSION`, `GOOGLE_ADS_API_VERSION` | Override the ad API versions |
 | `SPENDGUARD_DEV_AUTH=on` | Local development only: sign in with any email |
 
@@ -350,10 +360,10 @@ Playwright tests.
 
 - **No held-out accuracy yet.** The replay harness is in place; it needs real client history, saved as it stood each
   week, to give strong numbers.
-- **Fresh but large results.** The evidence limit counts settled outcomes, not how long they have had to settle. An ad
-  with one day of results showing 40 orders and 0 returns can still take a whole $1,000 budget with a plain PASS.
-- **Ranking check.** The evaluator doesn't yet confirm the best eligible ad was chosen: in a mutation test it passed
-  182 of 198 plans with a worse-ranked ad swapped in. A fair check needs the same caps the planner uses.
+- **One settling period per client.** 14 days is a starting point, not a measured figure. Set it from how long each
+  client's returns really take.
+- **Ranking check and the submission report.** The check runs in the web app and with `--risk`. The stored
+  `evaluation.md` predates it and is left as submitted.
 - **Connectors untested on live accounts.** Meta and Google Ads calls are tested against recorded responses only.
 - **Decision support, not autopilot.** Plans are drafts for a person to approve; SpendGuard never moves money itself.
 - **Synthetic data.** The performance figures in `dataset/` are synthetic.

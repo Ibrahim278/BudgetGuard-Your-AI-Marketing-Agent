@@ -5,7 +5,9 @@ import { postJson, type PlanResponse } from "@/lib/api";
 import { jsonOrThrow, useAuth } from "@/lib/auth";
 import { AllocationChart } from "@/components/AllocationChart";
 import { BriefForm, EMPTY_BRIEF, type Brief } from "@/components/BriefForm";
+import { FundedEvidence } from "@/components/FundedEvidence";
 import { PlanDetails } from "@/components/PlanDetails";
+import { SettlingNotice } from "@/components/SettlingNotice";
 import { ErrorBox, Section } from "@/components/ui";
 
 export default function UploadPage() {
@@ -66,7 +68,9 @@ export default function UploadPage() {
       >
         <p className="mb-2 text-xs text-zinc-500">
           Required columns: ad_id, market, platform, spend_usd, outcomes. Optional: guardrail_numerator and guardrail_denominator (for
-          example returns and orders), max_spend_usd (room left in that market), ad_copy, cta, audience, channel, reported_on.
+          example returns and orders), max_spend_usd (room left in that market), ad_copy, cta, audience, channel, reported_on. Add
+          delivery_date (and delivery_end_date for a range): without it SpendGuard can&apos;t tell whether returns have had time to arrive, and holds
+          the money.
         </p>
         <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} spellCheck={false} className="w-full rounded-md border border-zinc-300 bg-white p-2 font-mono text-xs" />
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -87,6 +91,8 @@ export default function UploadPage() {
         <>
           <Section title="Recommended budget split" aside={<span className="text-sm text-zinc-500">about {res.expected.expected_outcomes} expected outcomes</span>}>
             <AllocationChart allocations={res.plan.allocations_json} unallocated={res.plan.unallocated_budget_usd} budget={Number(res.request.budget_usd)} scopes={res.scopes} />
+            <FundedEvidence data={res} />
+            <SettlingNotice data={res} />
           </Section>
           <PlanDetails data={res} />
         </>

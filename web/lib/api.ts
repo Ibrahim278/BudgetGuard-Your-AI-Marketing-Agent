@@ -139,7 +139,7 @@ export async function fetcher<T>(url: string): Promise<T> {
   return res.json();
 }
 
-export type PlanBody = { case_id: string; budget_usd?: number; secondary_limit_pct?: number; as_of?: string };
+export type PlanBody = { case_id: string; budget_usd?: number; secondary_limit_pct?: number; as_of?: string; evidence_guard?: boolean };
 export type Health = { ok: boolean; llm: { enabled: boolean; model: string | null } };
 export const useHealth = () => useSWR<Health>("/api/py/health", fetcher);
 

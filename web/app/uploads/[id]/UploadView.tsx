@@ -7,6 +7,7 @@ import type { PlanResponse } from "@/lib/api";
 import { jsonOrThrow, useAuth } from "@/lib/auth";
 import { AllocationChart } from "@/components/AllocationChart";
 import { ExportButtons } from "@/components/Export";
+import { EvidenceGuard } from "@/components/EvidenceGuard";
 import { PlanDetails } from "@/components/PlanDetails";
 import { ReviewPanel } from "@/components/ReviewPanel";
 import { SignInCard } from "@/components/SignIn";
@@ -19,8 +20,9 @@ export default function UploadView() {
   const { user, ready, authFetch } = useAuth();
   const [budget, setBudget] = useState<number | "">("");
   const [limit, setLimit] = useState<number | "">("");
-  const { data, error, isValidating } = useSWR<UploadPlan>(user ? ["upload", id, budget, limit, user.id] : null, async () =>
-    jsonOrThrow(await authFetch(`/api/py/uploads/${id}/plan`, { method: "POST", body: JSON.stringify({ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit }) })),
+  const [guard, setGuard] = useState(false);
+  const { data, error, isValidating } = useSWR<UploadPlan>(user ? ["upload", id, budget, limit, guard, user.id] : null, async () =>
+    jsonOrThrow(await authFetch(`/api/py/uploads/${id}/plan`, { method: "POST", body: JSON.stringify({ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit, evidence_guard: guard }) })),
     { keepPreviousData: true },
   );
   if (!ready) return <Loading />;
@@ -37,7 +39,7 @@ export default function UploadView() {
           <span className="text-xs text-zinc-500">from {data.upload.source.replace("_", " ")} · {new Date(data.upload.created_at).toLocaleDateString()}</span>
           <span className="ml-auto"><ExportButtons
             data={data}
-            download={(fmt) => authFetch(`/api/py/uploads/${id}/export/${fmt}`, { method: "POST", body: JSON.stringify({ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit }) })}
+            download={(fmt) => authFetch(`/api/py/uploads/${id}/export/${fmt}`, { method: "POST", body: JSON.stringify({ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit, evidence_guard: guard }) })}
           /></span>
         </div>
       </div>
@@ -46,11 +48,12 @@ export default function UploadView() {
           <label>Budget ($) <input type="number" className={inp} placeholder={data.request.budget_usd} value={budget} onChange={(e) => setBudget(e.target.value === "" ? "" : Number(e.target.value))} /></label>
           <label>Guardrail limit (%) <input type="number" step={0.1} className={inp} placeholder={data.request.secondary_limit_pct} value={limit} onChange={(e) => setLimit(e.target.value === "" ? "" : Number(e.target.value))} /></label>
         </div>
+        <EvidenceGuard on={guard} onChange={setGuard} />
       </Section>
       <Section title="Recommended budget split" aside={<span className="text-sm text-zinc-500">about {data.expected.expected_outcomes} expected outcomes</span>}>
         <AllocationChart allocations={data.plan.allocations_json} unallocated={data.plan.unallocated_budget_usd} budget={Number(data.request.budget_usd)} scopes={data.scopes} />
       </Section>
-      <ReviewPanel caseId={`upload:${id}`} scenario={{ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit }} />
+      <ReviewPanel caseId={`upload:${id}`} scenario={{ budget_usd: budget === "" ? null : budget, secondary_limit_pct: limit === "" ? null : limit, evidence_guard: guard }} />
       <PlanDetails data={data} />
     </div>
   );

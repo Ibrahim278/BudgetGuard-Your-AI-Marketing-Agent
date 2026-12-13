@@ -51,9 +51,9 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
             u = db.get("uploads", case_id[len(UPLOAD):], workspace_id=workspace_id)
             if not u:
                 raise HTTPException(404, "upload not found")
-            over = {k: v for k, v in scenario.items() if k in ("budget_usd", "secondary_limit_pct") and v is not None}
+            over = {k: v for k, v in scenario.items() if k in ("budget_usd", "secondary_limit_pct", "evidence_guard") and v is not None}
             return plan_upload(u["brief"], u["rows"], over), case_id
-        res = plan_request({"case_id": case_id, **{k: v for k, v in scenario.items() if k in ("budget_usd", "secondary_limit_pct", "as_of")}}, None)
+        res = plan_request({"case_id": case_id, **{k: v for k, v in scenario.items() if k in ("budget_usd", "secondary_limit_pct", "as_of", "evidence_guard") and v is not None}}, None)
         return res, res["request"]["campaign_id"]
 
     @r.post("/reviews")
@@ -113,6 +113,7 @@ def make_router(plan_request: Callable[[dict, dict | None], dict], portfolio: Ca
     class UploadPlanIn(BaseModel):
         budget_usd: float | None = Field(None, ge=0)
         secondary_limit_pct: float | None = Field(None, ge=0, le=100)
+        evidence_guard: bool = False
 
     @r.post("/uploads/{upload_id}/plan")
     def plan_saved(upload_id: str, body: UploadPlanIn, user: dict = Depends(current_member)) -> dict:

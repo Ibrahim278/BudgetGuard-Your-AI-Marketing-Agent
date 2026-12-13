@@ -161,6 +161,9 @@ class Planner:
         self.terms = parse_request_terms(req)
         self.value = float(req["outcome_value_usd"]) if req.get("outcome_value_usd") else None
         self.incentive = float(req["incentive_cost_usd"]) if req.get("incentive_cost_usd") else 0.0
+        # Optional product rule (never set on HackerRank requests): an ad with fewer than
+        # min_outcomes confirmed outcomes may take at most max_share of the budget.
+        self.evidence = req.get("evidence_policy") or None
 
     # ------------------------------------------------------------------
     def gather(self) -> dict:
@@ -318,6 +321,11 @@ class Planner:
                 bounds.append((c.ad_capacity_units * c.cpo, f"the remaining capacity of {c.ad_capacity_units} units"))
             if shared and c.ad_id in shared["ads"]:
                 bounds.append((shared_room, "the shared cap"))
+            ev = self.evidence
+            if ev and (c.outcome or 0) < int(ev["min_outcomes"]):
+                bounds.append((self.budget * float(ev["max_share"]),
+                               f"the thin-evidence limit ({c.outcome or 0} confirmed outcomes is under {int(ev['min_outcomes'])}, "
+                               f"so at most {float(ev['max_share']):.0%} of the budget)"))
             amount, limited_by = min(bounds, key=lambda b: b[0])
             amount = math.floor(amount + 1e-9)
             if amount <= 0:

@@ -219,6 +219,16 @@ def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: 
         if used > sc[1] + 1e-9:
             viol.append("shared cap exceeded")
     chk("Decision", "eligibility, scope caps, ad limits and shared caps respected", not viol, "; ".join(viol))
+    ev = req.get("evidence_policy")
+    if ev:  # optional product rule; HackerRank requests never carry it
+        thin = []
+        for a in allocs:
+            rm = raw.ad_metrics(a["ad_variant_id"], a["scope"]["scope_id"], req)
+            n = rm["outcomes"] or 0
+            if n < int(ev["min_outcomes"]) and float(a["allocation_usd"]) > float(req["budget_usd"]) * float(ev["max_share"]) + 1e-9:
+                thin.append(f"{a['ad_variant_id']} has {n} settled outcomes but gets {float(a['allocation_usd']):.2f}")
+        chk("Decision", f"thin evidence capped (under {ev['min_outcomes']} outcomes, at most {float(ev['max_share']):.0%} of budget)",
+            not thin, "; ".join(thin))
     # no better qualifying option skipped while money is left over
     skipped = []
     if un > 0.5 and not re.search(r"no partial blocks|full-budget alternatives|at most one", req["question"], re.I):

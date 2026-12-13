@@ -9,6 +9,7 @@ import { WhatIf, type WhatIfValues } from "@/components/WhatIf";
 import { PlanDetails } from "@/components/PlanDetails";
 import { Badge, ErrorBox, Loading, Section } from "@/components/ui";
 import { BudgetCurve } from "@/components/BudgetCurve";
+import { EvidenceGuard } from "@/components/EvidenceGuard";
 import { ExportButtons } from "@/components/Export";
 import { ReviewPanel } from "@/components/ReviewPanel";
 
@@ -45,6 +46,7 @@ export default function CaseView() {
       as_of: search.get("d") || baseValues.as_of,
     };
   }, [search, baseValues]);
+  const guard = search.get("e") === "1";
   const [values, setValuesState] = useState<WhatIfValues | null>(null);
   const current = values ?? fromUrl ?? baseValues;
   const setValues = (v: WhatIfValues) => {
@@ -54,6 +56,13 @@ export default function CaseView() {
     if (v.budget_usd !== baseValues.budget_usd) q.set("b", String(v.budget_usd));
     if (v.secondary_limit_pct !== baseValues.secondary_limit_pct) q.set("l", String(v.secondary_limit_pct));
     if (v.as_of !== baseValues.as_of) q.set("d", v.as_of);
+    if (guard) q.set("e", "1");
+    router.replace(`/cases/${id}${q.size ? `?${q}` : ""}`, { scroll: false });
+  };
+  const setGuard = (on: boolean) => {
+    const q = new URLSearchParams(search.toString());
+    if (on) q.set("e", "1");
+    else q.delete("e");
     router.replace(`/cases/${id}${q.size ? `?${q}` : ""}`, { scroll: false });
   };
   const debounced = useDebounced(current);
@@ -62,11 +71,12 @@ export default function CaseView() {
     !baseValues ||
     (debounced.budget_usd === baseValues.budget_usd &&
       debounced.secondary_limit_pct === baseValues.secondary_limit_pct &&
-      debounced.as_of === baseValues.as_of);
+      debounced.as_of === baseValues.as_of &&
+      !guard);
 
   const whatIf = useSWR<PlanResponse>(
-    !isBase && debounced ? ["plan", id, debounced.budget_usd, debounced.secondary_limit_pct, debounced.as_of] : null,
-    () => postPlan({ case_id: id, ...debounced! }),
+    !isBase && debounced ? ["plan", id, debounced.budget_usd, debounced.secondary_limit_pct, debounced.as_of, guard] : null,
+    () => postPlan({ case_id: id, ...debounced!, ...(guard ? { evidence_guard: true } : {}) }),
     { keepPreviousData: true },
   );
   const submitted = useSWR<Record<string, unknown>>(`/api/py/submission/${id}`, fetcher, { shouldRetryOnError: false });
@@ -137,12 +147,13 @@ export default function CaseView() {
             metric={req.secondary_metric}
             operator={req.secondary_operator}
           />
+          <EvidenceGuard on={guard} onChange={setGuard} />
         </Section>
       </div>
 
       <ReviewPanel
         caseId={id}
-        scenario={isBase ? {} : { budget_usd: current.budget_usd, secondary_limit_pct: current.secondary_limit_pct, as_of: current.as_of }}
+        scenario={isBase ? {} : { budget_usd: current.budget_usd, secondary_limit_pct: current.secondary_limit_pct, as_of: current.as_of, ...(guard ? { evidence_guard: true } : {}) }}
       />
 
       <PlanDetails data={data} submitted={isBase ? submitted.data : undefined} />

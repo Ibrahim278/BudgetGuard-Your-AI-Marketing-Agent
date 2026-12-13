@@ -183,6 +183,7 @@ class PlanRequest(BaseModel):
     budget_usd: float | None = Field(None, ge=0, le=10_000_000)
     secondary_limit_pct: float | None = Field(None, ge=0, le=100)
     as_of: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    evidence_guard: bool = False   # cap ads with thin evidence (product rule; off for the HackerRank requests)
 
 
 def _apply(body: PlanRequest) -> tuple[dict, dict]:
@@ -200,6 +201,9 @@ def _apply(body: PlanRequest) -> tuple[dict, dict]:
     if body.as_of is not None:
         req["as_of"] = body.as_of
         overrides["as_of"] = body.as_of
+    if body.evidence_guard:
+        req["evidence_policy"] = insights.evidence_policy()
+        overrides["evidence_guard"] = True
     return req, overrides
 
 
@@ -487,6 +491,8 @@ def _plan_upload(brief: dict, rows: list[dict], overrides: dict) -> dict:
     up_dir = uploader.dataset_for(brief, rows)
     up_store = DataStore(up_dir)
     req = uploader.request_for(brief, overrides.get("budget_usd"), overrides.get("secondary_limit_pct"), overrides.get("as_of"))
+    if overrides.get("evidence_guard"):   # opt-in: thresholds still need evidence before any default
+        req["evidence_policy"] = insights.evidence_policy()
     res = build_row(up_store, req)
     row = res["row"]
     scope_ids = {m["scope"]["scope_id"] for m in row["decision_metrics_json"]} | {a["scope"]["scope_id"] for a in row["allocations_json"]}

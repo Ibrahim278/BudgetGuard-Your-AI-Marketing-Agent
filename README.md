@@ -118,7 +118,7 @@ queries and grades each plan:
 | Format | JSON cells are arrays of objects, header and case coverage |
 | Evidence | brief and all scopes retrieved, every cited source exists, nothing after `as_of`, reported metrics match a recomputation |
 | Reasoning | funded options have settled results inside the limit, A/B arm figures match, credit only for an isolated change, tests fully specified |
-| Decision | allocations reconcile to budget; eligibility, caps and ad limits respected; no qualifying option with room left unfunded |
+| Decision | allocations reconcile to budget; eligibility, caps and ad limits respected; no qualifying option with room left unfunded; no money on a worse-ranked option while a better one had room |
 | Risk | no more than 50% of a budget rests on an ad with under 30 settled outcomes (a warning, independent of the planner's rules) |
 
 A failed Decision check fails the plan. The web app runs the evaluator on every plan and what-if, and adds a
@@ -127,7 +127,13 @@ older, or a plan on your own data fails.
 
 **Evidence rules** (on for your own clients, switchable per plan): an ad with *n* settled outcomes gets at most *n*/30 of
 the budget, and ads rank on a cautious cost per outcome (a Poisson lower bound on outcomes) instead of the raw average,
-so a few lucky early orders can't take a whole budget.
+so a few lucky early orders can't take a whole budget. Only outcomes whose guardrail window has closed count toward *n*:
+yesterday's 40 orders with 0 returns so far count as 0 until the 7-day return window has passed, so that money is held back.
+
+**Ranking check.** The evaluator recomputes each option's efficiency from raw rows and fails a plan that puts money on a
+worse option while a better qualifying one had room under its caps. In a mutation test that swaps a funded ad for a
+worse-ranked one that passes every other rule, the evaluator used to pass 254 of 291 swaps; it now catches all 291, and
+all 500 submitted plans still pass.
 
 **The replay harness** ([`code/evaluation/replay.py`](code/evaluation/replay.py) → [`replay.md`](code/evaluation/replay.md))
 re-plans every request with its cutoff moved back 0, 7, 14 and 28 days, seeing only the reports that existed then, and
@@ -350,10 +356,6 @@ Playwright tests.
 
 - **No held-out accuracy yet.** The replay harness is in place; it needs real client history, saved as it stood each
   week, to give strong numbers.
-- **Fresh but large results.** The evidence limit counts settled outcomes, not how long they have had to settle. An ad
-  with one day of results showing 40 orders and 0 returns can still take a whole $1,000 budget with a plain PASS.
-- **Ranking check.** The evaluator doesn't yet confirm the best eligible ad was chosen: in a mutation test it passed
-  182 of 198 plans with a worse-ranked ad swapped in. A fair check needs the same caps the planner uses.
 - **Connectors untested on live accounts.** Meta and Google Ads calls are tested against recorded responses only.
 - **Decision support, not autopilot.** Plans are drafts for a person to approve; SpendGuard never moves money itself.
 - **Synthetic data.** The performance figures in `dataset/` are synthetic.

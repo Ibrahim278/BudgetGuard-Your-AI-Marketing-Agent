@@ -13,7 +13,8 @@ path) and audits every case end to end:
                correct cost arithmetic when prices are given.
   Decision   - allocations reconcile to the budget, stay inside eligible
                scopes, scope caps, ad limits and stated shared caps, fund only
-               client ads, and no better qualifying option was skipped.
+               client ads, no better qualifying option was skipped, and no
+               money sits on a worse-ranked option while a better one had room.
 
 For sample requests with worked plans it also scores agreement with the gold
 allocations. Writes evaluation/evaluation.md (one verdict per case).
@@ -28,8 +29,10 @@ import argparse
 import csv
 import json
 import re
+import math
 import sqlite3
 import subprocess
+from datetime import date, timedelta
 import sys
 from collections import Counter
 from pathlib import Path
@@ -78,7 +81,7 @@ class Raw:
         """Recompute spend / settled outcomes / secondary for an ad in a scope at as_of."""
         as_of = req["as_of"]
         dls = [d for d in self.dl.values() if d["ad_id"] == ad_id and d["scope_id"] == scope_id and d["delivery_date"] <= as_of]
-        spend, outs, num, den, ok_o, ok_s = 0.0, 0, 0, 0, True, True
+        spend, outs, num, den, ok_o, ok_s, mature = 0.0, 0, 0, 0, True, True, 0
         for d in dls:
             spend += d["spend_usd"]
             rel = [r for r in self.out.values() if r["delivery_id"] == d["delivery_id"] and r["stage"] == "outcome"
@@ -97,8 +100,12 @@ class Raw:
             else:
                 num += srel[-1]["numerator"]
                 den += srel[-1]["denominator"]
+                closes = (date.fromisoformat(d["delivery_date"][:10]) + timedelta(days=int(srel[-1]["window_days"] or 0))).isoformat()
+                if rel and rel[-1]["count"] is not None and srel[-1]["reported_on"][:10] >= closes:
+                    mature += rel[-1]["count"]   # guardrail reported after its window closed for this delivery
         rate = 100.0 * num / den if ok_s and den else None
-        return {"spend": spend, "outcomes": outs if ok_o and dls else None, "rate": rate, "n": len(dls)}
+        return {"spend": spend, "outcomes": outs if ok_o and dls else None, "rate": rate, "n": len(dls),
+                "mature_outcomes": mature if ok_o and dls else None}
 
 
 def passes(rate: float | None, op: str, limit: float) -> bool | None:
@@ -121,6 +128,80 @@ def stated_shared_cap(req: dict) -> tuple[list[str], float] | None:
 # (recomputed from raw rows). A warning, never a FAIL. Off for the HackerRank report so it reproduces.
 RISK_MIN_OUTCOMES = 30
 RISK_MAX_SHARE = 0.5
+
+
+def _poisson_lower(n: int, z: float = 1.96) -> float:
+    return 0.0 if n <= 0 else max(0.0, n * (1 - 1 / (9 * n) - z / (3 * math.sqrt(n))) ** 3)
+
+
+def ranking_violations(raw: Raw, req: dict, allocs: list, metrics: list, per_scope: Counter) -> list[str]:
+    """Money on a worse option while a better qualifying one could have taken it.
+
+    Efficiency is recomputed from raw rows on the client's objective (settled outcomes per dollar, or net
+    value per dollar; a Poisson lower bound on outcomes when the request's evidence policy ranks
+    conservatively). For each funded option F and each better qualifying option B, B's headroom is what
+    it could still take if F's money moved to it: its scope cap (plus F's amount when they share the scope),
+    its active ad limit and remaining capacity, the stated shared cap, and the evidence limit when set.
+    Block bookings and one-option questions are left to their own rules."""
+    if not allocs or re.search(r"no partial blocks|full-budget alternatives|at most one", req["question"], re.I):
+        return []
+    budget, as_of = float(req["budget_usd"] or 0), req["as_of"]
+    op, limit = req["secondary_operator"], float(req["secondary_limit_pct"])
+    ev = req.get("evidence_policy") or {}
+    incentive = float(req["incentive_cost_usd"]) if req.get("incentive_cost_usd") else 0.0
+    sc = stated_shared_cap(req)
+    funded = {(a["ad_variant_id"], a["scope"]["scope_id"]): float(a["allocation_usd"]) for a in allocs}
+    shared_used = sum(v for k, v in funded.items() if sc and k[0] in sc[0])
+    opts = {}
+    for m in metrics:
+        key = (m["ad_variant_id"], m["scope"]["scope_id"])
+        s, ad = raw.scopes.get(key[1]), raw.ads.get(key[0])
+        if not s or s["case_id"] != req["case_id"] or s["eligible"] != 1 or not ad or ad["ad_source"] != "campaign" \
+                or ad["campaign_id"] != req["campaign_id"]:
+            continue
+        rm = raw.ad_metrics(key[0], key[1], req)
+        if not rm["outcomes"] or not rm["spend"] or not passes(rm["rate"], op, limit):
+            continue
+        outs = _poisson_lower(rm["outcomes"]) if ev.get("conservative_rank") else rm["outcomes"]
+        if req["objective"] == "net_value":
+            if m.get("unit_value_usd") is None:
+                continue
+            eff = (outs * (float(m["unit_value_usd"]) - incentive) - rm["spend"]) / rm["spend"]
+            if (rm["outcomes"] * (float(m["unit_value_usd"]) - incentive) - rm["spend"]) <= 0:
+                continue
+        else:
+            eff = outs / rm["spend"]
+        lims = [l for l in raw.lim.values() if l["scope_id"] == key[1] and l["ad_id"] == key[0]
+                and l["effective_on"] <= as_of and l["reported_on"] <= as_of]
+        cur = sorted(lims, key=lambda l: (l["effective_on"], l["reported_on"]))[-1] if lims else None
+        room = float("inf")
+        if cur and cur["max_spend_usd"] is not None:
+            room = min(room, float(cur["max_spend_usd"]))
+        if cur and cur["remaining_capacity"] is not None:
+            room = min(room, cur["remaining_capacity"] * rm["spend"] / rm["outcomes"])
+        if ev:
+            n = (rm["mature_outcomes"] if ev.get("settle_window") else rm["outcomes"]) or 0
+            if n < int(ev["full_outcomes"]):
+                room = min(room, budget * n / int(ev["full_outcomes"]))
+        opts[key] = {"eff": eff, "room": room, "excluded": bool(m.get("excluded_because")), "cpo": rm["spend"] / rm["outcomes"]}
+    out = []
+    for fk, famt in funded.items():
+        f = opts.get(fk)
+        if f is None or famt <= 0.5:
+            continue
+        for bk, b in opts.items():
+            if bk == fk or b["excluded"] or b["eff"] <= f["eff"] * (1 + 1e-9) + 1e-12:
+                continue
+            have = funded.get(bk, 0.0)
+            cap = raw.scopes[bk[1]]["max_spend_usd"]
+            scope_left = float("inf") if cap is None else cap - per_scope[bk[1]] + (famt if fk[1] == bk[1] else 0.0)
+            head = min(b["room"] - have, scope_left, famt)
+            if sc and bk[0] in sc[0]:
+                head = min(head, sc[1] - shared_used + (famt if fk[0] in sc[0] else 0.0))
+            if head > 0.5:
+                out.append(f"{fk[0]}/{fk[1]} funded ahead of better {bk[0]}/{bk[1]} (${head:,.0f} more room)")
+                break
+    return out
 
 
 def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: set[str], risk: bool = False) -> dict:
@@ -231,10 +312,11 @@ def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: 
         thin = []
         for a in allocs:
             rm = raw.ad_metrics(a["ad_variant_id"], a["scope"]["scope_id"], req)
-            n = rm["outcomes"] or 0
+            n = (rm["mature_outcomes"] if ev.get("settle_window") else rm["outcomes"]) or 0
             if n < int(ev["full_outcomes"]) and float(a["allocation_usd"]) > float(req["budget_usd"]) * n / int(ev["full_outcomes"]) + 1e-9:
                 thin.append(f"{a['ad_variant_id']} has {n} settled outcomes but gets {float(a['allocation_usd']):.2f}")
-        chk("Decision", f"thin evidence capped (an ad with n settled outcomes gets at most n/{ev['full_outcomes']} of the budget)",
+        chk("Decision", f"thin evidence capped (an ad with n settled outcomes gets at most n/{ev['full_outcomes']} of the budget"
+                        + (", counting only outcomes past their guardrail window" if ev.get("settle_window") else "") + ")",
             not thin, "; ".join(thin))
     # no better qualifying option skipped while money is left over
     skipped = []
@@ -248,6 +330,8 @@ def evaluate_case(raw: Raw, req: dict, row: dict, trace: dict | None, case_ids: 
             if m["primary"]["status"] == "confirmed" and m["secondary"].get("meets_limit") and not m.get("excluded_because"):
                 skipped.append("/".join(key))
     chk("Decision", "no qualifying option with room left unfunded", not skipped, ", ".join(skipped[:3]))
+    worse = ranking_violations(raw, req, allocs, metrics, per_scope)
+    chk("Decision", "no worse-ranked option funded while a better qualifying option had room", not worse, "; ".join(worse[:3]))
     chk("Decision", "rationale present and cites the limit", bool(row["rationale"].strip()) and (f"{limit:g}%" in row["rationale"] or not allocs))
 
     # question-specific asks must be answered in the rationale
@@ -363,6 +447,7 @@ def write_report(results: list[dict], contract: list, gold: dict | None, sample_
               "| Decision | reconciles to budget | allocations + unallocated = budget |",
               "| Decision | eligibility and caps | Eligible client scopes, scope caps, active ad limits, stated shared caps |",
               "| Decision | no qualifying option skipped | Money left over only when no passing option has room |",
+              "| Decision | no worse-ranked option funded | No money on an option while a better qualifying one (recomputed from raw rows) had room |",
               "", "Verdict rule: any Decision failure, a funded variant outside the limit, or post-cutoff evidence is a FAIL; other failed checks give PASS_WITH_WARNINGS.", ""]
     if fails:
         lines += ["### Most common failed checks", ""] + [f"- {a} / {n}: {k}" for (a, n), k in fails.most_common(10)] + [""]

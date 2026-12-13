@@ -47,7 +47,7 @@ def evidence_rows(store, req: dict, plan: dict) -> dict[str, dict]:
             "settled_outcomes": m.get("qualifying_outcomes") if m["primary"].get("status") == "confirmed" else None,
             "outcome_status": m["primary"].get("status"), "guardrail_status": (m.get("secondary") or {}).get("status"),
             "deliveries_from": min((d["delivery_date"] for d in dels), default=None),
-            "deliveries_to": max((d["delivery_date"] for d in dels), default=None),
+            "deliveries_to": max((d.get("delivery_end_date") or d["delivery_date"] for d in dels), default=None),
             "outcomes_reported_on": max(o_dates, default=None), "guardrail_reported_on": max(g_dates, default=None),
             "guardrail_window_days": window, "issues": [],
         }

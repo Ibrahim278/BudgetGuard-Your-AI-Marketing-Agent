@@ -107,3 +107,18 @@ def test_evaluator_fails_a_plan_that_funds_the_worse_ad(guard):
             assert not bad[2] and verdict == "FAIL", (cid, worse)
             caught += 1
     assert caught >= 20
+
+
+def test_date_range_counts_every_delivery_day():
+    """A row covering Nov 1-28 is 28 days of delivery, not one."""
+    head = HEAD.strip() + ",delivery_end_date\n"
+    row = "gift,California,Meta,4180,142,9,142,2026-11-01,2026-12-13,2026-11-28\n"
+    res = client.post("/api/py/uploads/preview", json={"name": "x", "brief": {**BRIEF, "as_of": "2026-12-13", "secondary_limit_pct": 8},
+                                                         "csv": head + row}).json()
+    assert split(res) == {"gift": 1000}
+    assert "day of delivery" not in res["plan"]["rationale"] and "days of delivery" not in res["plan"]["rationale"]
+    ev = next(v for v in res["evidence"].values() if v["funded"])
+    assert (ev["deliveries_from"], ev["deliveries_to"]) == ("2026-11-01", "2026-11-28")
+    one = client.post("/api/py/uploads/preview", json={"name": "x", "brief": {**BRIEF, "as_of": "2026-12-13", "secondary_limit_pct": 8},
+                                                         "csv": head + row.replace("2026-11-28", "2026-11-01")}).json()
+    assert "only 1 day of delivery" in one["plan"]["rationale"]

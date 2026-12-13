@@ -12,6 +12,17 @@ from .metrics import _r2
 from .planner import Candidate, Planner
 from .tools import DataStore, Tools, Trace
 
+def delivery_days(deliveries: list[dict]) -> int:
+    """Distinct days with delivery. An uploaded row can cover a date range (delivery_end_date); dataset rows are one day each."""
+    days: set[str] = set()
+    for d in deliveries:
+        start = d["delivery_date"]
+        end = d.get("delivery_end_date") or start
+        n = days_between(start, end) if end > start else 0
+        days.update(add_days(start, i) for i in range(min(n, 3660) + 1))
+    return len(days)
+
+
 TEST_WORDS = re.compile(
     r"(propos\w* [^.]*\btest|design (?:a |the )?(?:test|comparison)|recommend (?:a |one )?[^.]*\b(?:test|comparison)|"
     r"\bA/B test|follow-up|creative edit|\bopening|timestamp|\bidea\b|revise the next creative|testable sentence|"
@@ -635,7 +646,7 @@ class PlanBuilder:
             n, d = c.secondary_num, c.secondary_den
             tol = int(self.limit * d // 100) if self.op == "<=" else int((self.limit * d - 1e-9) // 100)
             span = f" from {c.window_days} days of reports" if c.window_days else ""
-            ddays = len({d["delivery_date"] for d in c.deliveries})
+            ddays = delivery_days(c.deliveries)
             if ddays and ddays <= 3:
                 span += f", and only {ddays} day{'s' if ddays > 1 else ''} of delivery"
             lead = "What would change the plan: " if not out else "Likewise, "

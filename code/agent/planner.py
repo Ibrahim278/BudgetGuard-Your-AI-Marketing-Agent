@@ -362,6 +362,12 @@ class Planner:
             if c.block_price > self.budget + 1e-9 or (cap is not None and c.block_price > cap + 1e-9):
                 c.blocked.append("block price exceeds budget or scope cap")
                 continue
+            ev = self.evidence
+            if ev and (c.outcome or 0) < int(ev["full_outcomes"]) and \
+                    c.block_price > self.budget * (c.outcome or 0) / int(ev["full_outcomes"]) + 1e-9:
+                c.blocked.append(f"block price is more than the evidence limit allows ({c.outcome or 0} of "
+                                 f"{int(ev['full_outcomes'])} settled outcomes)")
+                continue
             if self.objective == "net_value":
                 if c.projected_net is None or c.projected_net <= 0:
                     continue

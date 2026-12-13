@@ -125,6 +125,25 @@ drafts creative copy, but it can never change a number.
 Full reports: [`code/evaluation/evaluation.md`](code/evaluation/evaluation.md) and
 [`code/evaluation/usage_report.md`](code/evaluation/usage_report.md).
 
+### What these numbers do and don't show
+
+The 37 samples were the development set, so 37 / 37 shows the rules fit them, not that they generalise. The 500 have
+no answer key, so PASS means "consistent with the evaluator's rules", and the evaluator was built alongside the planner.
+Two audits found gaps the evaluator shared with the planner: no limit on spending against a small sample, and no check
+that the best ad was chosen (it caught 19 of 240 deliberately worse picks). The product now has:
+
+- **Evidence rules** (on for uploaded clients, off for the HackerRank requests): an ad with *n* settled outcomes gets at
+  most *n*/30 of the budget, and ads rank on a conservative cost per outcome (Poisson lower bound), not the raw average.
+- **An independent risk check** in the evaluator: more than 50% of a budget on an ad with under 30 settled outcomes is a
+  warning (`--risk`; 34 of the 500 submitted plans trip it).
+- **A guardrail freshness check**: guardrail counts must cover the same deliveries as the outcomes and be no more than
+  7 days older, or a plan on your own data FAILs.
+- **A replay harness** ([`code/evaluation/replay.py`](code/evaluation/replay.py) → [`replay.md`](code/evaluation/replay.md)):
+  re-plans every request with its cutoff moved back 0, 7, 14 and 28 days, seeing only reports that existed then, and scores
+  each plan against every report that settled later. On the 500: no funded dollar breached its guardrail under settled
+  numbers at the real cutoff, 2 plans did a week earlier, and planning earlier mostly means holding money back.
+  The dataset has few late reports, so this is a weak held-out test; real client history would make it a strong one.
+
 ## Architecture
 
 ```mermaid

@@ -236,7 +236,8 @@ class PlanBuilder:
         wants_test = bool(TEST_WORDS.search(q))
         zero_ad = self.p.terms.get("zero_count_test_ad")
         if zero_ad:
-            zc = [c for c in self.cands if c.ad_id == zero_ad and c.outcome_status == "confirmed"]
+            # only markets this request can fund; another market's count says nothing about this cohort
+            zc = [c for c in self.cands if c.ad_id == zero_ad and c.outcome_status == "confirmed" and c.scope.get("eligible") == 1]
             wants_test = any(c.outcome == 0 for c in zc)
             self.zero_rule = {"ad": zero_ad, "settled_zero": wants_test,
                               "status": zc[0].outcome if zc else "not settled"}

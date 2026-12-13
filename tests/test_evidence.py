@@ -123,3 +123,16 @@ def test_sync_refresh_with_old_returns_fails_loudly(monkeypatch):
     assert res["evaluation"]["verdict"] == "FAIL"
     check = next(c for c in res["evaluation"]["checks"] if c["name"].startswith("guardrail data covers"))
     assert "30 days older" in check["detail"]
+
+
+def test_replay_harness_runs_and_scores():
+    import importlib.util
+    import pathlib
+    spec = importlib.util.spec_from_file_location("replay", pathlib.Path("code/evaluation/replay.py"))
+    rp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rp)
+    import csv
+    reqs = list(csv.DictReader(open("dataset/marketing_requests.csv", encoding="utf-8")))[:10]
+    res = rp.replay(rp.DataStore(rp.ROOT / "dataset"), reqs, [0, 14], None)
+    s0, s14 = rp.summarize(res[0]), rp.summarize(res[14], res[0])
+    assert s0["plans"] == 10 and s0["breach_pct"] is not None and 0 <= s14["held_back_pct"] <= 100

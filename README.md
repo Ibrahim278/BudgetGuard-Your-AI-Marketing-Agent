@@ -288,6 +288,15 @@ npm run dev                                    # http://localhost:3000
 | GET | `/api/py/submission/{case_id}` | The row as written in `output.csv` |
 | GET | `/api/py/evaluation` | Evaluator summary over `output.csv` and sample agreement |
 | GET | `/api/py/media/{path}` | Creative files from `dataset/media` |
+| GET | `/api/py/portfolio` | Budget review across all clients |
+| POST | `/api/py/curve` | Budget sweep for one request |
+| GET | `/api/py/ab-tests` | Every completed A/B test, rebuilt arm by arm |
+| POST | `/api/py/ask` | `{question, campaign_id?}` → plan for a plain-English question |
+| POST | `/api/py/uploads/preview` | Plan an uploaded CSV without saving it |
+| GET, POST | `/api/py/reviews`, `/api/py/comments` | Decisions and comments on a plan (signed in) |
+| GET, POST | `/api/py/uploads`, `/api/py/uploads/{id}/plan` | Saved datasets (signed in) |
+| GET, POST | `/api/py/alerts`, `/api/py/connections`, `/api/py/connections/{id}/sync` | Alerts and ad-platform connections (signed in) |
+| GET | `/api/py/cron/alerts` | Daily alert check (Vercel Cron, `CRON_SECRET`) |
 
 ## Deployment
 

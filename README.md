@@ -123,7 +123,7 @@ can rewrite explanations, read plain-English questions and draft creative copy, 
 
 ## Try it in two minutes
 
-Open [Upload](https://www.budgetguard-ai.com/upload), set the budget to `2000`, leave the other settings alone and paste this
+Open [Upload](https://www.budgetguard-ai.com/upload), enter any client name, set the budget to `2000`, leave the other settings alone and paste this
 made-up data for a retailer selling earbuds:
 
 ```csv

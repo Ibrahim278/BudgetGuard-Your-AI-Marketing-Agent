@@ -1,5 +1,5 @@
 "use client";
-import { money, type PlanResponse } from "@/lib/api";
+import { adName, money, placement, type PlanResponse } from "@/lib/api";
 
 const d = (s: string | null) => (s ? new Date(`${s}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—");
 
@@ -18,7 +18,7 @@ export function FundedEvidence({ data }: { data: PlanResponse }) {
       {stale.length > 0 && (
         <div role="alert" className="mb-3 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">
           <b>Guardrail data doesn&apos;t match the results it is checked against.</b> Don&apos;t act on this plan until it is refreshed.
-          <ul className="mt-1 list-disc pl-5">{stale.flatMap((r) => r.e.issues.map((i) => <li key={i}>{r.a.ad_variant_id}: {i}</li>))}</ul>
+          <ul className="mt-1 list-disc pl-5">{stale.flatMap((r) => r.e.issues.map((i) => <li key={i}>{adName(data.ads, r.a.ad_variant_id)}: {i}</li>))}</ul>
         </div>
       )}
       <div className="overflow-x-auto">
@@ -38,7 +38,7 @@ export function FundedEvidence({ data }: { data: PlanResponse }) {
           <tbody className="divide-y divide-zinc-100 tabular-nums [&_td]:px-2 [&_td]:whitespace-nowrap">
             {rows.map(({ a, e, market, conf }) => (
               <tr key={`${a.ad_variant_id}|${a.scope.scope_id}`}>
-                <td className="py-1.5"><span className="font-mono">{a.ad_variant_id}</span> · {market}</td>
+                <td className="py-1.5">{adName(data.ads, a.ad_variant_id)} · {market}{placement(data.scopes[a.scope.scope_id]) && ` · ${placement(data.scopes[a.scope.scope_id])}`}</td>
                 <td className="text-right font-medium">{money(a.allocation_usd, 2)}</td>
                 <td className={`text-right ${e && (e.settled_outcomes ?? 0) < 30 ? "text-amber-700" : ""}`}>{e?.settled_outcomes ?? "pending"}</td>
                 <td>{e ? (e.deliveries_from === e.deliveries_to ? d(e.deliveries_from) : `${d(e.deliveries_from)} – ${d(e.deliveries_to)}`) : "—"}</td>

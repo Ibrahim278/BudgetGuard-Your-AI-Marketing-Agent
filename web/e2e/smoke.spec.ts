@@ -68,6 +68,9 @@ test("upload a CSV and get a plan", async ({ page }) => {
   await page.goto("/upload");
   await expect(page.locator("textarea")).toHaveValue(/ad_id,market/);
   await page.getByRole("button", { name: "Plan it" }).click();
+  await expect(page.getByText("Enter the client's name")).toBeVisible();
+  await page.getByLabel("Client", { exact: true }).fill("Acme Shoes");
+  await page.getByRole("button", { name: "Plan it" }).click();
   await expect(page.getByText("Fund ad_1 in California")).toBeVisible();
   // the same results counted a day after delivery are too new to fund
   const csv = await page.locator("textarea").inputValue();
@@ -117,7 +120,8 @@ test("download a client PDF and a CSV of a plan", async ({ page }) => {
 test("a Meta export is matched, gets its returns from the store and is planned", async ({ page }) => {
   await page.goto("/upload");
   await expect(page.locator("textarea")).toHaveValue(/ad_id,market/);
-  const meta = "Reporting starts,Reporting ends,Ad name,Region,Purchases,Amount spent (USD)\n2026-11-02,2026-11-15,Holiday gift,California,80,1200\n2026-11-02,2026-11-15,Trade in,New York,40,800\n";
+  await page.getByLabel("Client", { exact: true }).fill("Acme Shoes");
+  const meta = "Reporting starts,Reporting ends,Ad name,Region,Placement,Purchases,Amount spent (USD)\n2026-11-02,2026-11-15,Holiday gift,California,Feed,80,1200\n2026-11-02,2026-11-15,Trade in,New York,Stories,40,800\n";
   await page.locator('input[type="file"]').first().setInputFiles({ name: "meta.csv", mimeType: "text/csv", buffer: Buffer.from("﻿" + meta, "utf16le") });
   await expect(page.getByText("This looks like a Meta Ads export with 2 rows.")).toBeVisible();
   await expect(page.getByLabel("Market", { exact: true })).toHaveValue("Region");
@@ -127,7 +131,10 @@ test("a Meta export is matched, gets its returns from the store and is planned",
   await page.locator('input[type="file"]').nth(1).setInputFiles({ name: "store.csv", mimeType: "text/csv", buffer: Buffer.from(store) });
   await expect(page.getByText("Added returns to 2 of 2 rows.")).toBeVisible();
   await page.getByRole("button", { name: "Plan it" }).click();
-  await expect(page.getByText("Fund Holiday_gift in California")).toBeVisible();
+  await expect(page.getByText("Fund Holiday gift in California")).toBeVisible();
+  await expect(page.getByText("Meta · Feed").first()).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/upload.png`, fullPage: true });
+  await expect(page.getByText("Holiday_gift")).toHaveCount(1); // only in the CSV box
 });
 
 test("a client approves a shared plan, then real results are compared with it", async ({ page, browser }) => {
@@ -139,6 +146,7 @@ test("a client approves a shared plan, then real results are compared with it", 
   await page.locator("textarea").fill(
     "ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,delivery_date,reported_on\ngift,California,facebook,1200,80,4,80,2025-11-02,2025-11-30\n",
   );
+  await page.getByLabel("Client", { exact: true }).fill("Acme Shoes");
   await page.getByLabel("Results as of").fill("2025-12-01");
   await page.getByRole("button", { name: "Plan it" }).click();
   await page.getByRole("button", { name: "Save to my account" }).click();

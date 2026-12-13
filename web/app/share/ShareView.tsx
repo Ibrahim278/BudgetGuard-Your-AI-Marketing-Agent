@@ -3,12 +3,12 @@ import { useEffect, useState } from "react";
 import { money, plural, postJson, words } from "@/lib/api";
 import { Loading, Section } from "@/components/ui";
 
-type Line = { ad_id: string; market: string; platform: string; allocation_usd: number; base_spend_usd: number; base_outcomes: number; guardrail_pct: number | null };
+type Line = { ad_id: string; ad_name?: string; placement?: string; market: string; platform: string; allocation_usd: number; base_spend_usd: number; base_outcomes: number; guardrail_pct: number | null };
 type Shared = {
   plan: {
     brand: string; goal: string | null; budget_usd: string; unallocated_usd: number; as_of: string; success_event: string; expected_outcomes: number;
-    secondary_metric: string; secondary_operator: string; secondary_limit_pct: string; rationale: string; lines: Line[];
-    waiting: { ad_id: string; market: string; mode: string; ready_on: string | null }[];
+    secondary_metric: string; secondary_operator: string; secondary_limit_pct: string; rationale?: string; summary?: string[]; lines: Line[];
+    waiting: { ad_id: string; ad_name?: string; market: string; mode: string; ready_on: string | null }[];
   };
   can_decide: boolean;
   expires_at: string;
@@ -77,10 +77,10 @@ export default function ShareView() {
         <ul className="space-y-3">
           {p.lines.map((l, i) => (
             <li key={i} className="text-sm">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4"><b className="font-medium">{words(l.ad_id)}</b><span className="font-semibold tabular-nums">{money(l.allocation_usd, 2)}</span></div>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4"><b className="font-medium">{l.ad_name ?? words(l.ad_id)}</b><span className="font-semibold tabular-nums">{money(l.allocation_usd, 2)}</span></div>
               <div className="my-1 h-2 rounded bg-zinc-50"><div className="h-full rounded" style={{ width: `${Math.max(1, Math.min(100, (100 * l.allocation_usd) / budget))}%`, background: "var(--series-1)" }} /></div>
               <p className="text-xs text-zinc-500">
-                {l.market}{l.platform && ` · ${l.platform}`} · so far {l.base_outcomes.toLocaleString()} {plural(p.success_event)} from {money(l.base_spend_usd, 2)}
+                {l.market}{l.platform && ` · ${l.platform}`}{l.placement && ` · ${l.placement}`} · so far {l.base_outcomes.toLocaleString()} {plural(p.success_event)} from {money(l.base_spend_usd, 2)}
                 {l.guardrail_pct != null && p.secondary_metric && ` · ${words(p.secondary_metric)} ${Number(l.guardrail_pct.toFixed(1))}%`}
               </p>
             </li>
@@ -99,8 +99,9 @@ export default function ShareView() {
         </p>}
       </Section>
       <Section title="Why this plan">
-        <p className="whitespace-pre-line text-sm text-zinc-700">{p.rationale}</p>
-        {p.waiting.length > 0 && <ul className="mt-3 list-disc pl-5 text-sm text-zinc-600">{p.waiting.map((w, i) => <li key={i}>{words(w.ad_id)} in {w.market}: waiting for results to settle{w.ready_on && `, ready ${day(w.ready_on)}`}</li>)}</ul>}
+        {/* links made before the plain summary existed still carry the full rationale */}
+        <div className="space-y-2 text-sm text-zinc-700">{(p.summary ?? [p.rationale ?? ""]).map((t, i) => <p key={i}>{t}</p>)}</div>
+        {p.waiting.length > 0 && <ul className="mt-3 list-disc pl-5 text-sm text-zinc-600">{p.waiting.map((w, i) => <li key={i}>{w.ad_name ?? words(w.ad_id)} in {w.market}: waiting for results to settle{w.ready_on && `, ready ${day(w.ready_on)}`}</li>)}</ul>}
       </Section>
       {data.can_decide && !data.decision && (
         <Section title="Your decision">

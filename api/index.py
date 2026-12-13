@@ -515,6 +515,12 @@ def _plan_upload(brief: dict, rows: list[dict], overrides: dict) -> dict:
         req["evidence_policy"] = insights.evidence_policy()
     res = build_row(up_store, req)
     row = res["row"]
+    checked = _evidence_and_freshness(up_store, req, row, _evaluate_on(up_dir, req, row, res["trace"]), loud=True,
+                                      settle_days=int(brief.get("settle_days", uploader.SETTLE_DAYS)))
+    # Everything above works on ids; from here the text is for people, so it uses the ads' names.
+    names = {i: a["ad_name"] for i, a in up_store.ads.items()}
+    row = {**row, **{k: uploader.with_names(row[k], names) for k in
+                     ("rationale", "evidence_refs_json", "comparisons_json", "creative_recommendations_json") if k in row}}
     scope_ids = {m["scope"]["scope_id"] for m in row["decision_metrics_json"]} | {a["scope"]["scope_id"] for a in row["allocations_json"]}
     return {"request": req, "overrides": overrides, "client": {"brand": brief["brand"], "campaign_id": req["campaign_id"]},
             "scopes": {i: up_store.scopes[i] for i in scope_ids if i in up_store.scopes},
@@ -522,8 +528,7 @@ def _plan_upload(brief: dict, rows: list[dict], overrides: dict) -> dict:
             "plan": row, "trace": res["trace"], "confidence": insights.annotate_confidence(row),
             "expected": insights.expected_results(row),
             "settling": {k: v for k, v in uploader.settling(brief, rows).items() if k != "rows"},
-            **_evidence_and_freshness(up_store, req, row, _evaluate_on(up_dir, req, row, res["trace"]), loud=True,
-                                      settle_days=int(brief.get("settle_days", uploader.SETTLE_DAYS)))}
+            **checked}
 
 
 def _evaluate_on(data_dir: Path, req: dict, row: dict, trace: dict) -> dict:

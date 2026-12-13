@@ -18,14 +18,14 @@ from typing import Any
 REQUIRED = ["ad_id", "market", "platform", "spend_usd", "outcomes"]
 OPTIONAL = ["ad_copy", "cta", "country", "audience", "channel", "os", "language", "max_spend_usd",
             "guardrail_numerator", "guardrail_denominator", "reported_on", "delivery_date", "impressions", "clicks", "guardrail_reported_on",
-            "delivery_end_date"]
+            "delivery_end_date", "ad_name"]
 DATES = ["reported_on", "delivery_date", "guardrail_reported_on", "delivery_end_date"]
 # Days returns, cancellations and the like get to arrive before a guardrail rate counts as settled.
 SETTLE_DAYS = int(os.environ.get("SPENDGUARD_SETTLE_DAYS", "14"))
 TEMPLATE = ",".join(REQUIRED + OPTIONAL) + "\n" + (
-    "ad_1,California,Facebook,420,61,Try the new trainer,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,22,380,2026-11-20,2026-11-01,52000,1300,,\n"
-    "ad_2,California,Facebook,410,48,Built for everyday miles,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,17,350,2026-11-20,2026-11-01,50000,1100,,\n"
-    "ad_1,New York,Instagram,300,30,Try the new trainer,Shop Now,US,adults 25-44,instagram_feed,iOS,en-US,100,25,240,2026-11-20,2026-11-01,40000,900,,\n")
+    "ad_1,California,Facebook,420,61,Try the new trainer,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,22,380,2026-11-20,2026-11-01,52000,1300,,,\n"
+    "ad_2,California,Facebook,410,48,Built for everyday miles,Shop Now,US,adults 25-44,facebook_feed,iOS,en-US,150,17,350,2026-11-20,2026-11-01,50000,1100,,,\n"
+    "ad_1,New York,Instagram,300,30,Try the new trainer,Shop Now,US,adults 25-44,instagram_feed,iOS,en-US,100,25,240,2026-11-20,2026-11-01,40000,900,,,\n")
 
 OBJECTIVES = {"cost_per_outcome", "net_value"}
 OPERATORS = {"<=", "<", ">=", ">"}
@@ -74,6 +74,7 @@ def parse_csv(text: str) -> list[dict]:
         for k in DATES:
             if out[k] and _date(out[k]) is None:
                 raise UploadError(f"row {i}: {k} must be a date like 2026-11-20, got {out[k]!r}")
+        out["ad_name"] = " ".join(out["ad_name"].split())[:120]
         if not re.fullmatch(r"[A-Za-z0-9_\-]{1,40}", out["ad_id"]):
             raise UploadError(f"row {i}: ad_id should be letters, digits, - or _")
         rows.append(out)
@@ -117,7 +118,7 @@ def validate_brief(b: dict) -> dict:
 
 
 SCHEMA = {
-    "ads": "ad_id TEXT PRIMARY KEY, campaign_id TEXT, ad_copy TEXT, cta TEXT, media_path TEXT DEFAULT '', ad_source TEXT, brand TEXT",
+    "ads": "ad_id TEXT PRIMARY KEY, campaign_id TEXT, ad_copy TEXT, cta TEXT, media_path TEXT DEFAULT '', ad_source TEXT, brand TEXT, ad_name TEXT",
     "case_scopes": "scope_id TEXT PRIMARY KEY, case_id TEXT, country TEXT, region TEXT, audience TEXT, platform TEXT, channel TEXT, device TEXT, os TEXT, language TEXT, age_band TEXT, eligible INTEGER, max_spend_usd REAL",
     "delivery_report": "delivery_id TEXT PRIMARY KEY, scope_id TEXT, delivery_date TEXT, impressions INTEGER, clicks INTEGER, interactions INTEGER, video_starts INTEGER, spend_usd REAL, ad_id TEXT, delivery_end_date TEXT",
     "outcome_reports": "report_id TEXT PRIMARY KEY, delivery_id TEXT, event TEXT, stage TEXT, count INTEGER, reported_on TEXT, settles_on TEXT, measurement_definition TEXT",
@@ -126,6 +127,31 @@ SCHEMA = {
     "ab_tests": "comparison_id TEXT, arm_id TEXT, delivery_id TEXT, assignment_method TEXT, changed_element TEXT, held_fixed TEXT, reported_on TEXT",
     "video_segment_metrics": "segment_report_id TEXT PRIMARY KEY, delivery_id TEXT, segment_start_ms INTEGER, segment_end_ms INTEGER, playbacks_at_start INTEGER, playbacks_at_end INTEGER, cta_clicks INTEGER, reported_on TEXT",
 }
+
+def display_name(r: dict) -> str:
+    """The ad's name as a person wrote it. Datasets saved before names were kept have only an id made
+    from the name (Holiday_Gift), so put the spaces back; plain ids such as ad_1 stay as they are."""
+    if r.get("ad_name"):
+        return r["ad_name"]
+    i = r["ad_id"]
+    return i.replace("_", " ") if re.search(r"[A-Z]", i) else i
+
+
+def with_names(x: Any, names: dict[str, str]) -> Any:
+    """Replace ad ids with ad names inside display text, leaving the fields that hold ids alone."""
+    names = {k: v for k, v in names.items() if k != v}
+    if not names:
+        return x
+    find = re.compile(r"(?<![\w-])(" + "|".join(re.escape(k) for k in sorted(names, key=len, reverse=True)) + r")(?![\w-])")
+
+    def walk(v: Any, key: str = "") -> Any:
+        if isinstance(v, dict):
+            return {k: walk(i, k) for k, i in v.items()}
+        if isinstance(v, list):
+            return [walk(i, key) for i in v]
+        return find.sub(lambda m: names[m[1]], v) if isinstance(v, str) and not key.endswith("_id") and key != "reference" else v
+    return walk(x)
+
 
 def _scope_key(r: dict) -> tuple:
     return (r["market"], r["platform"], r.get("channel") or "", r.get("audience") or "")
@@ -159,7 +185,7 @@ def settling(brief: dict, rows: list[dict]) -> dict:
         mode = "skipped" if key in has_settled else "pending"
         ready = (end + timedelta(days=days)).isoformat() if end else None
         out["rows"][i] = {"mode": mode, "ready": ready}
-        out["waiting"].append({"ad_id": key[0], "market": key[1], "platform": key[2], "mode": mode,
+        out["waiting"].append({"ad_id": key[0], "ad_name": display_name(rows[i]), "market": key[1], "platform": key[2], "mode": mode,
                                "delivered_to": end.isoformat() if end else None,
                                "counted_on": counted.isoformat() if counted else None, "ready_on": ready})
     return out
@@ -205,8 +231,8 @@ def _materialize(key: str, payload: str) -> str:
             caps[sid] = max(caps.get(sid, 0.0), r["max_spend_usd"])
         if r["ad_id"] not in ads_seen:
             ads_seen.add(r["ad_id"])
-            dbs["ads"].execute("insert into ads values (?,?,?,?,?,?,?)",
-                               (r["ad_id"], CAMPAIGN_ID, r.get("ad_copy") or "", r.get("cta") or "", "", "campaign", brief["brand"]))
+            dbs["ads"].execute("insert into ads values (?,?,?,?,?,?,?,?)",
+                               (r["ad_id"], CAMPAIGN_ID, r.get("ad_copy") or "", r.get("cta") or "", "", "campaign", brief["brand"], display_name(r)))
         did = f"delivery_{i}"
         day = r.get("delivery_date") or brief["as_of"]
         rep = r.get("reported_on") or (brief["as_of"] if brief["as_of"] < "2100" else day)

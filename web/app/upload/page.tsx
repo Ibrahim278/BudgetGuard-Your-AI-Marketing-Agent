@@ -68,6 +68,10 @@ export default function UploadPage() {
   };
 
   const run = async () => {
+    if (!brief.brand.trim()) {
+      setFileErr("Enter the client's name under “The client” first.");
+      return;
+    }
     setBusy(true);
     setErr(null);
     setSaved(null);
@@ -146,7 +150,7 @@ export default function UploadPage() {
       {res && (
         <>
           <Section title="Recommended budget split" aside={<span className="text-sm text-zinc-500">about {res.expected.expected_outcomes} expected outcomes</span>}>
-            <AllocationChart allocations={res.plan.allocations_json} unallocated={res.plan.unallocated_budget_usd} budget={Number(res.request.budget_usd)} scopes={res.scopes} />
+            <AllocationChart allocations={res.plan.allocations_json} unallocated={res.plan.unallocated_budget_usd} budget={Number(res.request.budget_usd)} scopes={res.scopes} ads={res.ads} />
             <FundedEvidence data={res} />
             <SettlingNotice data={res} />
           </Section>

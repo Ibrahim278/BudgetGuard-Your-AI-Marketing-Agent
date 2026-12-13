@@ -36,7 +36,8 @@ def _rows(data: dict) -> list[dict]:
         key = (m["ad_variant_id"], m["scope"]["scope_id"])
         s = (data.get("scopes") or {}).get(key[1]) or {}
         why = m.get("excluded_because") or []
-        out.append({"ad_id": key[0], "ad": ((data.get("ads") or {}).get(key[0]) or {}).get("ad_copy") or key[0],
+        ad = (data.get("ads") or {}).get(key[0]) or {}
+        out.append({"ad_id": key[0], "ad": ad.get("ad_name") or ad.get("ad_copy") or key[0],
                     "market": _market(s, key[1]), "platform": s.get("platform", ""), "amount": funded.get(key, 0.0),
                     "funded": key in funded, "m": m, "confidence": (conf.get(f"{key[0]}|{key[1]}") or {}).get("level", "n/a"),
                     "why": "; ".join(why) if isinstance(why, list) else str(why)})
@@ -134,7 +135,7 @@ def to_pdf(data: dict, approval: str | None = None) -> bytes:
     refs = plan.get("evidence_refs_json") or []
     if refs:
         story.append(P("Evidence", h2))
-        story += [P(f"{e.get('source_id')}: {_clip(str(e.get('detail', '')), 130)}", small) for e in refs[:10]]
+        story += [P(f"{((data.get('ads') or {}).get(e.get('source_id')) or {}).get('ad_name') or e.get('source_id')}: {_clip(str(e.get('detail', '')), 130)}", small) for e in refs[:10]]
         if len(refs) > 10:
             story.append(P(f"and {len(refs) - 10} more records, listed in the app.", small))
     checks = (data.get("evaluation") or {}).get("checks") or []

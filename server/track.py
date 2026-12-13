@@ -1,8 +1,10 @@
-"""What a plan expected, and how the real results compare once it has run."""
+"""What a plan expected, how to say it to a client, and how the real results compare once it has run."""
 from __future__ import annotations
 
 import math
 from datetime import date
+
+from .export import usd, words
 
 
 def plan_lines(res: dict) -> list[dict]:
@@ -14,9 +16,48 @@ def plan_lines(res: dict) -> list[dict]:
         sid = a["scope"]["scope_id"]
         m, s = by.get((a["ad_variant_id"], sid)) or {}, (res.get("scopes") or {}).get(sid) or {}
         sec = m.get("secondary") or {}
-        out.append({"ad_id": a["ad_variant_id"], "market": s.get("region") or s.get("country") or sid, "platform": s.get("platform") or "",
+        ch = s.get("channel") or ""
+        out.append({"ad_id": a["ad_variant_id"], "ad_name": ((res.get("ads") or {}).get(a["ad_variant_id"]) or {}).get("ad_name") or a["ad_variant_id"],
+                    "placement": "" if ch.lower() == (s.get("platform") or "").lower() else words(ch), "market": s.get("region") or s.get("country") or sid, "platform": s.get("platform") or "",
                     "audience": s.get("audience") or "", "allocation_usd": a["allocation_usd"], "base_spend_usd": m.get("spend_usd") or 0,
                     "base_outcomes": m.get("qualifying_outcomes") or 0, "guardrail_pct": sec.get("value")})
+    return out
+
+
+LIMIT = {"<=": "at or below", "<": "below", ">=": "at or above", ">": "above"}
+
+
+def client_summary(res: dict, lines: list[dict]) -> list[str]:
+    """The plan in a few plain sentences for a client. Every figure is taken from the plan."""
+    req, plan = res["request"], res["plan"]
+    event, metric = words(req["success_event"]), words(req["secondary_metric"])
+    events = event if event.endswith("s") else event + "s"
+    limit = f"{LIMIT.get(req['secondary_operator'], req['secondary_operator'])} {float(req['secondary_limit_pct'] or 0):g}%"
+    out = []
+    if lines:
+        top = max(lines, key=lambda x: x["allocation_usd"])
+        where = f"{top['ad_name']} in {top['market']}"
+        out.append(f"We recommend putting {usd(top['allocation_usd'])} into {where}." if len(lines) == 1 else
+                   f"We recommend splitting {usd(round(sum(x['allocation_usd'] for x in lines), 2))} across {len(lines)} options. "
+                   f"The largest share, {usd(top['allocation_usd'])}, goes to {where}.")
+        n = int(top["base_outcomes"])
+        if n:
+            said = f"So far it has brought in {n:,} {events if n != 1 else event} at {usd(round(top['base_spend_usd'] / n, 2))} each"
+            out.append(said + (f", with a {metric} of {top['guardrail_pct']:.1f}%. The agreed limit is {limit}." if metric and top["guardrail_pct"] is not None else "."))
+    else:
+        out.append("We recommend not spending this budget yet, because no ad has strong enough results.")
+    over = [m for m in plan["decision_metrics_json"] if (m.get("secondary") or {}).get("meets_limit") is False and m["secondary"].get("value") is not None]
+    if over:
+        m = max(over, key=lambda x: x.get("spend_usd") or 0)
+        s, ad = (res.get("scopes") or {}).get(m["scope"]["scope_id"]) or {}, (res.get("ads") or {}).get(m["ad_variant_id"]) or {}
+        more = f" {len(over) - 1} other{'s were' if len(over) > 2 else ' was'} left out for the same reason." if len(over) > 1 else ""
+        out.append(f"We left out {ad.get('ad_name') or m['ad_variant_id']} in {s.get('region') or s.get('country') or 'one market'} because its "
+                   f"{metric} is {m['secondary']['value']:.1f}%, outside the limit.{more}")
+    left = float(plan["unallocated_budget_usd"])
+    if lines and left > 0.005:
+        out.append(f"{usd(left)} is held back, because nothing else has enough evidence or room to spend it well.")
+    if lines and metric:
+        out.append(f"We'll check the {metric} again before suggesting a bigger budget.")
     return out
 
 

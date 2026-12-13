@@ -34,6 +34,7 @@ def _cols(*extra):
     return (Column("id", String(32), primary_key=True, default=_id),
             Column("user_id", String(64), nullable=False, index=True),
             Column("user_email", String(320)),
+            Column("workspace_id", String(32), index=True),          # shared with the workspace's members
             Column("created_at", DateTime(timezone=True), nullable=False, default=now),
             *extra)
 
@@ -75,7 +76,26 @@ connections = Table("sg_connections", meta, *_cols(
     Column("last_sync_at", DateTime(timezone=True)),
 ))
 
-TABLES = {"reviews": reviews, "comments": comments, "uploads": uploads, "alert_rules": alert_rules, "connections": connections}
+workspaces = Table("sg_workspaces", meta, *_cols(          # user_id = the owner
+    Column("name", String(120), nullable=False),
+    Column("personal", String(1), nullable=False, default="n"),   # "y" for the one made at first sign-in
+))
+
+members = Table("sg_members", meta, *_cols(               # user_id = the member
+    Column("role", String(16), nullable=False),            # owner | admin | member
+    Column("invited_by", String(64)),
+))
+
+invites = Table("sg_invites", meta, *_cols(               # user_id = who sent it
+    Column("token_hash", String(64), nullable=False, unique=True),
+    Column("email", String(320)),                          # optional: only this address may accept
+    Column("role", String(16), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("used_at", DateTime(timezone=True)),
+    Column("used_by", String(64)),
+))
+
+TABLES = {"workspaces": workspaces, "members": members, "invites": invites, "reviews": reviews, "comments": comments, "uploads": uploads, "alert_rules": alert_rules, "connections": connections}
 
 
 def database_url() -> str:
@@ -109,28 +129,35 @@ def _row(r) -> dict:
 
 def add(table: str, user: dict, **values) -> dict:
     t = TABLES[table]
-    values = {"id": _id(), "user_id": user["id"], "user_email": user.get("email"), "created_at": now(), **values}
+    values = {"id": _id(), "user_id": user["id"], "user_email": user.get("email"), "created_at": now(),
+              "workspace_id": user.get("workspace_id"), **values}
     with engine().begin() as c:
         c.execute(insert(t).values(**values))
         return _row(c.execute(select(t).where(t.c.id == values["id"])).one())
 
 
-def list_rows(table: str, *, user_id: str | None = None, limit: int = 200, **where) -> list[dict]:
+def list_rows(table: str, *, user_id: str | None = None, workspace_id: str | None = None, limit: int = 200,
+              **where) -> list[dict]:
     t = TABLES[table]
     q = select(t)
     if user_id:
         q = q.where(t.c.user_id == user_id)
+    if workspace_id:
+        q = q.where(t.c.workspace_id == workspace_id)
     for k, v in where.items():
         q = q.where(t.c[k] == v)
     with engine().connect() as c:
         return [_row(r) for r in c.execute(q.order_by(t.c.created_at.desc()).limit(limit))]
 
 
-def get(table: str, row_id: str, user_id: str | None = None, with_secret: bool = False) -> dict | None:
+def get(table: str, row_id: str, user_id: str | None = None, with_secret: bool = False,
+        workspace_id: str | None = None) -> dict | None:
     t = TABLES[table]
     q = select(t).where(t.c.id == row_id)
     if user_id:
         q = q.where(t.c.user_id == user_id)
+    if workspace_id:
+        q = q.where(t.c.workspace_id == workspace_id)
     with engine().connect() as c:
         r = c.execute(q).one_or_none()
     if not r:
@@ -145,10 +172,28 @@ def patch(table: str, row_id: str, **values) -> None:
         c.execute(update(t).where(t.c.id == row_id).values(**values))
 
 
-def delete(table: str, row_id: str, user_id: str) -> bool:
+def delete(table: str, row_id: str, user_id: str | None = None, workspace_id: str | None = None) -> bool:
     t = TABLES[table]
+    q = t.delete().where(t.c.id == row_id)
+    if user_id:
+        q = q.where(t.c.user_id == user_id)
+    if workspace_id:
+        q = q.where(t.c.workspace_id == workspace_id)
+    if not (user_id or workspace_id):
+        raise ValueError("delete needs an owner or workspace scope")
     with engine().begin() as c:
-        return c.execute(t.delete().where(t.c.id == row_id, t.c.user_id == user_id)).rowcount > 0
+        return c.execute(q).rowcount > 0
+
+
+def claim_invite(token_hash: str, user: dict) -> dict | None:
+    """Mark an unused, unexpired invite as used in one statement, so a link works once."""
+    t = invites
+    with engine().begin() as c:
+        n = c.execute(update(t).where(t.c.token_hash == token_hash, t.c.used_at.is_(None), t.c.expires_at > now())
+                      .values(used_at=now(), used_by=user["id"])).rowcount
+        if n != 1:
+            return None
+        return _row(c.execute(select(t).where(t.c.token_hash == token_hash)).one())
 
 
 def dumps(x: Any) -> str:

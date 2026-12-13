@@ -15,10 +15,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
+from datetime import date, timedelta
 from typing import Any, Callable
 
 META_VERSION = os.environ.get("META_GRAPH_VERSION", "v24.0")
 GOOGLE_ADS_VERSION = os.environ.get("GOOGLE_ADS_API_VERSION", "v26")
+
+SETTLE_DAYS = int(os.environ.get("SPENDGUARD_SETTLE_DAYS", "3"))
 
 HttpFn = Callable[[str, str, dict, bytes | None], dict]
 
@@ -37,6 +40,26 @@ def _http(method: str, url: str, headers: dict, body: bytes | None) -> Any:
         raise ConnectorError(f"{exc.code} from {urllib.parse.urlparse(url).netloc}: {detail}") from exc
     except urllib.error.URLError as exc:
         raise ConnectorError(f"could not reach {urllib.parse.urlparse(url).netloc}: {exc.reason}") from exc
+
+
+def settled_until(until: str, settle_days: int | None = None, today: date | None = None) -> str:
+    """Last day safe to plan on. Meta and Google keep revising the newest days (late
+    conversions, invalid-click refunds), so days inside the settling window are skipped."""
+    days = SETTLE_DAYS if settle_days is None else max(0, int(settle_days))
+    last = (today or date.today()) - timedelta(days=days)
+    return min(date.fromisoformat(until), last).isoformat()
+
+
+def merge_protected(old_rows: list[dict], new_rows: list[dict]) -> list[dict]:
+    """Keep guardrail counts (uploaded by CSV) when a sync refreshes spend and outcomes."""
+    keep = {(r["ad_id"], r["market"]): r for r in old_rows if r.get("guardrail_denominator") is not None}
+    out = []
+    for r in new_rows:
+        old = keep.get((r["ad_id"], r["market"]))
+        if old and r.get("guardrail_denominator") is None:
+            r = {**r, "guardrail_numerator": old.get("guardrail_numerator"), "guardrail_denominator": old["guardrail_denominator"]}
+        out.append(r)
+    return out
 
 
 # -- secrets ------------------------------------------------------------------

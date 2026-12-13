@@ -41,6 +41,7 @@ sys.path.insert(0, str(ROOT))
 from server import ask as asker, insights  # noqa: E402
 from server import uploads as uploader  # noqa: E402
 from server.accounts import make_router  # noqa: E402
+from server.workspaces import make_router as make_workspace_router  # noqa: E402
 
 
 def _load_evaluator():
@@ -498,3 +499,4 @@ def _evaluate_on(data_dir: Path, req: dict, row: dict, trace: dict) -> dict:
 
 app.include_router(router)
 app.include_router(make_router(_plan_dict, _portfolio, _plan_upload))
+app.include_router(make_workspace_router())

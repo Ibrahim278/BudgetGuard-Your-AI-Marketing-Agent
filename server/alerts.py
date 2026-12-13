@@ -8,7 +8,24 @@ KINDS = {
     "cushion_below": "Guardrail cushion falls below {t} points",
     "held_back_above": "Held-back money rises above ${t:g}",
     "pending_results": "Options are waiting on pending results",
+    "plan_changed": "New results change the approved plan",
 }
+
+
+def plan_diff(approved: dict, current: dict, tolerance: float = 0.01) -> list[str]:
+    """Differences between an approved plan snapshot and a fresh plan, as readable lines."""
+    def amounts(snap):
+        return {(a["ad_variant_id"], a["scope"]["scope_id"]): float(a["allocation_usd"]) for a in snap.get("allocations") or []}
+    was, now = amounts(approved), amounts(current)
+    lines = []
+    for key in sorted(set(was) | set(now)):
+        a, b = was.get(key, 0.0), now.get(key, 0.0)
+        if abs(a - b) > tolerance:
+            ad, scope = key
+            lines.append(f"{ad} in {scope}: ${a:,.2f} -> ${b:,.2f}")
+    if abs(float(approved.get("unallocated_usd") or 0) - float(current.get("unallocated_usd") or 0)) > tolerance:
+        lines.append(f"held back: ${float(approved.get('unallocated_usd') or 0):,.2f} -> ${float(current.get('unallocated_usd') or 0):,.2f}")
+    return lines
 
 
 def evaluate(rule: dict, row: dict) -> tuple[bool, str]:

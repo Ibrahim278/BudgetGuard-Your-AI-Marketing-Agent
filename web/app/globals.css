@@ -97,3 +97,19 @@ body {
   from { opacity: 0; transform: translateY(2px); }
   to { opacity: 1; transform: none; }
 }
+
+/* Phones: 16px form text stops iOS Safari zooming in on focus; slimmer card padding leaves room for content. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px; }
+  .card { padding: 1rem; }
+}
+
+/* Wide tables scroll sideways on small screens; a soft edge shows there is more to the right. */
+.scroll-table {
+  -webkit-overflow-scrolling: touch;
+  background:
+    linear-gradient(to right, var(--surface-1) 30%, transparent) left / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--surface-1) 30%, transparent) right / 2rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.12), transparent) left / 0.75rem 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.12), transparent) right / 0.75rem 100% no-repeat scroll;
+}

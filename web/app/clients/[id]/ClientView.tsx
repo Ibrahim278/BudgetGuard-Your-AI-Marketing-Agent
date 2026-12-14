@@ -54,10 +54,10 @@ export default function ClientView() {
       </Section>
 
       <Section title={`Creatives (${data.ads.length})`}>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {data.ads.map((ad) => (
             <figure key={ad.ad_id} className="overflow-hidden rounded-lg border border-zinc-200">
-              <div className="aspect-square bg-zinc-100">
+              <div className="aspect-[4/3] bg-zinc-100 sm:aspect-square">
                 <MediaCarousel items={ad.media} alt={ad.ad_copy} />
               </div>
               <figcaption className="space-y-1 p-3 text-sm">

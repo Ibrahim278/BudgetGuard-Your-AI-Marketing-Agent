@@ -61,7 +61,7 @@ export default function Home() {
         <h2 className="mb-4 text-xl font-semibold">Clients</h2>
         {error && <ErrorBox error={error} />}
         {!clients && !error && <Loading what="Loading clients" />}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {clients?.map((c) => (
             <Link key={c.campaign_id} href={`/clients/${c.campaign_id}`} className="card group flex gap-4 transition hover:border-brand">
               <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-zinc-100">

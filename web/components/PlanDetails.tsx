@@ -16,8 +16,8 @@ function Candidates({ data }: { data: PlanResponse }) {
   const rows = data.plan.decision_metrics_json;
   if (!rows.length) return <p className="text-sm text-zinc-500">No candidate metrics for this request.</p>;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+    <div className="scroll-table overflow-x-auto">
+      <table className="w-full min-w-[46rem] text-sm">
         <thead className="text-left text-xs uppercase tracking-wide text-zinc-500">
           <tr>
             <th className="py-2 pr-3">Ad</th>

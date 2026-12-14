@@ -19,10 +19,10 @@ const ser = (s: Scn) => [s.budget_usd ?? "", s.secondary_limit_pct ?? "", s.as_o
 function ScenarioEditor({ label, s, onChange }: { label: string; s: Scn; onChange: (s: Scn) => void }) {
   const inp = "w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm";
   return (
-    <div className="grid grid-cols-3 gap-2 text-xs">
+    <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
       <label>Budget ($)<input type="number" min={0} className={inp} value={s.budget_usd ?? ""} onChange={(e) => onChange({ ...s, budget_usd: e.target.value === "" ? undefined : Number(e.target.value) })} placeholder={`${label} budget`} /></label>
       <label>Limit (%)<input type="number" min={0} step={0.1} className={inp} value={s.secondary_limit_pct ?? ""} onChange={(e) => onChange({ ...s, secondary_limit_pct: e.target.value === "" ? undefined : Number(e.target.value) })} /></label>
-      <label>As of<input type="date" className={inp} value={s.as_of ?? ""} onChange={(e) => onChange({ ...s, as_of: e.target.value || undefined })} /></label>
+      <label className="col-span-2 sm:col-span-1">As of<input type="date" className={inp} value={s.as_of ?? ""} onChange={(e) => onChange({ ...s, as_of: e.target.value || undefined })} /></label>
     </div>
   );
 }
@@ -70,7 +70,7 @@ export default function CompareView() {
         <h1 className="text-3xl font-semibold tracking-tight">Compare scenarios</h1>
         <p className="mt-1 text-zinc-600">Two plans for the same request, side by side. The link in your address bar reopens this comparison.</p>
       </div>
-      <div className="flex items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
         <label className="text-sm">
           Request
           <input
@@ -80,7 +80,7 @@ export default function CompareView() {
             onBlur={() => sync(caseId, a, b)}
           />
         </label>
-        <Link href={`/cases/${caseId}`} className="text-sm text-brand hover:underline">Open request</Link>
+        <Link href={`/cases/${caseId}`} className="whitespace-nowrap text-sm text-brand hover:underline">Open request</Link>
       </div>
       {(pa.error || pb.error) && <ErrorBox error={pa.error || pb.error} />}
       {pa.data && pb.data && (

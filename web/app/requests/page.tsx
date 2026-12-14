@@ -38,20 +38,20 @@ export default function RequestsPage() {
         <p className="mt-1 text-zinc-600">Search all {data.length} requests across every client.</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search questions or case id…" className={`${sel} min-w-64 flex-1`} />
-        <select value={brand} onChange={(e) => setBrand(e.target.value)} className={sel}>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search questions or case id…" className={`${sel} w-full flex-1 sm:w-auto sm:min-w-64`} />
+        <select value={brand} onChange={(e) => setBrand(e.target.value)} className={`${sel} max-w-full`}>
           <option value="">All clients</option>
           {opts.brands.map((b) => <option key={b}>{b}</option>)}
         </select>
-        <select value={objective} onChange={(e) => setObjective(e.target.value)} className={sel}>
+        <select value={objective} onChange={(e) => setObjective(e.target.value)} className={`${sel} max-w-full`}>
           <option value="">Any goal</option>
           {opts.objectives.map((o) => <option key={o} value={o}>{words(o)}</option>)}
         </select>
-        <select value={metric} onChange={(e) => setMetric(e.target.value)} className={sel}>
+        <select value={metric} onChange={(e) => setMetric(e.target.value)} className={`${sel} max-w-full`}>
           <option value="">Any guardrail</option>
           {opts.metrics.map((o) => <option key={o} value={o}>{words(o)}</option>)}
         </select>
-        <select value={split} onChange={(e) => setSplit(e.target.value)} className={sel}>
+        <select value={split} onChange={(e) => setSplit(e.target.value)} className={`${sel} max-w-full`}>
           <option value="">Scored and sample</option>
           <option value="test">Scored only</option>
           <option value="sample">Sample only</option>

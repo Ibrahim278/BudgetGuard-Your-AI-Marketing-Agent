@@ -47,7 +47,7 @@ function ReportView({ p }: { p: Plan }) {
         <VerdictText v={r.verdict} />: {r.outcomes.toLocaleString()} {plural(s.success_event)} for {money(r.spend_usd, 2)}, against about {r.expected_outcomes.toLocaleString()} expected for that spend.
         {s.secondary_metric && r.guardrail_judged > 0 && <> The {words(s.secondary_metric)} met its limit for {r.guardrail_kept} of {r.guardrail_judged} ads.</>}
       </p>
-      <div className="overflow-x-auto">
+      <div className="scroll-table overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-zinc-500 [&_th]:px-2">
             <tr><th className="py-1.5">Ad · market</th><th className="text-right">Planned</th><th className="text-right">Spent</th><th className="text-right">Expected</th><th className="text-right">Actual</th><th className="text-right">Cost each</th>{s.secondary_metric && <th className="text-right">{words(s.secondary_metric)}</th>}<th>Result</th></tr>
@@ -127,7 +127,7 @@ function EntryForm({ p, url, onSaved, onCancel }: { p: Plan; url: string; onSave
           <label key={l}>{l} <input required type="date" className={inp} min={i === 0 ? s.as_of : dates[i - 1] || s.as_of} value={dates[i]} onChange={(e) => setDates(dates.map((d, j) => (j === i ? e.target.value : d)))} /></label>
         ))}
       </div>
-      <div className="overflow-x-auto">
+      <div className="scroll-table overflow-x-auto">
         <table className="text-sm">
           <thead className="text-left text-xs text-zinc-500"><tr><th className="pr-3">Ad · market</th>{heads.map((h) => <th key={h} className="px-1 font-medium">{h}</th>)}</tr></thead>
           <tbody>

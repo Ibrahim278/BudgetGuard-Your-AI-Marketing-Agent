@@ -13,7 +13,7 @@ export function AccountButton() {
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
   if (!hydrated || !ready) return null;
   return (
-    <Link href="/account" className="rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium hover:bg-zinc-50">
+    <Link href="/account" className="block max-w-[9rem] truncate rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium hover:bg-zinc-50 sm:max-w-[16rem]">
       {user ? (user.email ?? "Account") : "Sign in"}
     </Link>
   );
@@ -47,8 +47,8 @@ export function SignInCard({ why }: { why?: string }) {
           }
         }}
       >
-        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@agency.com" className="flex-1 rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm" />
-        <button className="rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-[#fff]">Email me a link</button>
+        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@agency.com" className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm" />
+        <button className="shrink-0 whitespace-nowrap rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-[#fff]">Email me a link</button>
       </form>
       {features?.auth_provider === "supabase" && providers.map((p) => (
         <button key={p} onClick={() => signInWith(p).catch((x) => setErr(String(x.message)))} className="w-full rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-50">

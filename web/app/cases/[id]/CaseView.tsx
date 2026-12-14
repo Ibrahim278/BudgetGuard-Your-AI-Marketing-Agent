@@ -101,10 +101,10 @@ export default function CaseView() {
           <h1 className="text-2xl font-semibold tracking-tight">Budget request {req.case_id}</h1>
           <Badge status={data.evaluation.verdict} label={`evaluator: ${data.evaluation.verdict.replace(/_/g, " ").toLowerCase()}`} />
           {!isBase && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">what-if scenario</span>}
-          <span className="ml-auto flex items-center gap-2">
+          <span className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
             <Link
               href={`/compare?case=${id}&a=${baseValues.budget_usd},${baseValues.secondary_limit_pct},${baseValues.as_of}&b=${current.budget_usd},${current.secondary_limit_pct},${current.as_of}`}
-              className="no-print rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium hover:bg-zinc-50"
+              className="no-print whitespace-nowrap rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium hover:bg-zinc-50"
             >
               Compare scenarios
             </Link>

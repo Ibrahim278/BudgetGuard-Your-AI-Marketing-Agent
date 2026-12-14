@@ -63,9 +63,9 @@ export default function ReviewQueue() {
           </div>
         }
       >
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-zinc-500">
+        <div className="scroll-table overflow-x-auto">
+          <table className="w-full min-w-[40rem] text-sm">
+            <thead className="text-left text-xs text-zinc-500 [&_th]:whitespace-nowrap [&_th]:pr-3">
               <tr><th className="py-2">Client</th><th>Budget</th><th>Held back</th><th>Guardrail cushion</th><th>Pending</th><th>Decision</th></tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">

@@ -43,12 +43,12 @@ export function Nav({ auth }: { auth?: React.ReactNode }) {
         <div className="ml-auto flex items-center gap-2">
           {!bare && auth}
           <ThemeToggle />
-          {!bare && <button className="rounded-md px-2 py-1 lg:hidden" aria-label="Menu" onClick={() => setOpen((v) => !v)}>
+          {!bare && <button className="rounded-md px-3 py-2 lg:hidden" aria-label="Menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             ☰
           </button>}
         </div>
       </nav>
-      {open && !bare && <div className="flex flex-col border-t border-zinc-200 px-4 py-2 lg:hidden">{LINKS.map(([h, l]) => link(h, l))}</div>}
+      {open && !bare && <div className="flex flex-col border-t border-zinc-200 px-2 py-2 lg:hidden [&>a]:py-2.5">{LINKS.map(([h, l]) => link(h, l))}</div>}
     </header>
   );
 }

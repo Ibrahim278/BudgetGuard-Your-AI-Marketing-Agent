@@ -183,3 +183,24 @@ test("a client approves a shared plan, then real results are compared with it", 
   await expect(page.getByText("1 of 1").first()).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/track.png`, fullPage: true });
 });
+
+test("every page fits a phone screen without sideways scrolling", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 800 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const pages = [
+    "/", "/clients/campaign_18", "/cases/case_37", "/evaluation", "/dashboard",
+    "/compare?case=case_37&a=130,10,2026-10-15&b=400,10,2026-10-15", "/tests", "/requests",
+    "/ask", "/account", "/upload", "/review", "/about",
+  ];
+  for (const path of pages) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(over, `${path} scrolls sideways by ${over}px at 375px`).toBeLessThanOrEqual(0);
+  }
+  // the menu replaces the nav links on a phone
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("link", { name: "Dashboard" }).click();
+  await expect(page).toHaveURL(/\/dashboard/);
+  await ctx.close();
+});

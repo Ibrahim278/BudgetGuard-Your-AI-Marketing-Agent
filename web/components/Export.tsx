@@ -36,9 +36,9 @@ export function ExportButtons({ data, download }: { data: PlanResponse; download
       setBusy(null);
     }
   };
-  const btn = "rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium hover:bg-zinc-50 disabled:opacity-50";
+  const btn = "whitespace-nowrap rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium hover:bg-zinc-50 disabled:opacity-50";
   return (
-    <span className="no-print flex items-center gap-2">
+    <span className="no-print flex flex-wrap items-center gap-2">
       <button className={btn} disabled={!!busy} onClick={() => run("csv")}>{busy === "csv" ? "Preparing…" : "Export CSV"}</button>
       <button className={btn} disabled={!!busy} onClick={() => run("pdf")}>{busy === "pdf" ? "Preparing…" : "Download PDF"}</button>
       <button className={btn} onClick={() => window.print()}>Print</button>

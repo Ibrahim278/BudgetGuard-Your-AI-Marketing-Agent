@@ -21,9 +21,9 @@ export function FundedEvidence({ data }: { data: PlanResponse }) {
           <ul className="mt-1 list-disc pl-5">{stale.flatMap((r) => r.e.issues.map((i) => <li key={i}>{adName(data.ads, r.a.ad_variant_id)}: {i}</li>))}</ul>
         </div>
       )}
-      <div className="overflow-x-auto">
+      <p className="mb-1 text-xs text-zinc-500">Evidence behind each funded amount · cutoff {d(rows[0]?.e?.cutoff ?? null)}</p>
+      <div className="scroll-table overflow-x-auto">
         <table className="w-full text-sm">
-          <caption className="mb-1 text-left text-xs text-zinc-500">Evidence behind each funded amount · cutoff {d(rows[0]?.e?.cutoff ?? null)}</caption>
           <thead className="text-left text-xs text-zinc-500 [&_th]:px-2">
             <tr>
               <th className="py-1.5">Ad · market</th>

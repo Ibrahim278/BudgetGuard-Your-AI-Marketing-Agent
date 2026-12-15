@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import (JSON, Column, DateTime, Float, MetaData, String, Table, Text, create_engine, insert,
-                        inspect, select, text, update)
+                        func, inspect, select, text, update)
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.pool import NullPool
 
@@ -154,6 +154,14 @@ def _engine() -> Engine:
         meta.create_all(c)
         _add_missing_columns(c)
     return eng
+
+
+def ping() -> dict:
+    """Run one real read against the database. A scheduled job calls this (via /api/py/health/db) so a
+    free Supabase project sees activity and is not paused after a week without requests."""
+    with engine().connect() as c:
+        c.execute(select(func.count()).select_from(workspaces)).scalar()
+    return {"ok": True, "database": engine().dialect.name}
 
 
 def _add_missing_columns(c: Connection) -> None:

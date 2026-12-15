@@ -143,6 +143,8 @@ test("a client approves a shared plan, then real results are compared with it", 
   await page.getByText("Email me a link").click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await page.goto("/upload");
+  // Wait for the page to load its sample CSV first; typing before that lets the sample overwrite our rows.
+  await expect(page.locator("textarea")).toHaveValue(/ad_id,market/);
   await page.locator("textarea").fill(
     "ad_id,market,platform,spend_usd,outcomes,guardrail_numerator,guardrail_denominator,delivery_date,reported_on\ngift,California,facebook,1200,80,4,80,2025-11-02,2025-11-30\n",
   );

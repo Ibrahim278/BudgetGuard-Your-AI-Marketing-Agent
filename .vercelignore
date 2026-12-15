@@ -2,7 +2,7 @@
 # so the web/ app must not be ignored here or the website project builds an empty folder.
 web/node_modules/
 web/.next/
-tests/
+/tests/
 code/traces/llm_cache/
 *.zip
 log.txt

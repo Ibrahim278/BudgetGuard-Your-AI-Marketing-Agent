@@ -144,6 +144,16 @@ def health() -> dict:
             "llm": {"enabled": web_llm().enabled, "model": WEB_MODEL if web_llm().enabled else None}}
 
 
+@router.get("/health/db")
+def health_db() -> dict:
+    """Touches the database so the free Supabase project stays awake (see .github/workflows/keep-supabase-awake.yml)."""
+    from server import db
+    try:
+        return db.ping()
+    except Exception as e:   # report, don't leak the connection string
+        raise HTTPException(503, f"database unreachable: {type(e).__name__}") from None
+
+
 @router.get("/clients")
 def clients() -> list[dict]:
     s = store()

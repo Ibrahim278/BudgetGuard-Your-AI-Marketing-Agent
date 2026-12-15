@@ -1,0 +1,26 @@
+name: Keep Supabase awake
+
+# Supabase pauses a free project after about a week without database activity.
+# This pings the live API's database health check every 2 days so that never happens.
+on:
+  schedule:
+    - cron: "17 14 */2 * *"   # every 2 days at 14:17 UTC
+  workflow_dispatch:           # "Run workflow" button on the Actions tab
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query the database through the live API
+        env:
+          # Optional repo variable to point at another API deployment.
+          API_URL: ${{ vars.SPENDGUARD_API_URL || 'https://spendguard-api-iota.vercel.app' }}
+        run: |
+          for attempt in 1 2 3; do
+            body=$(curl -fsS --max-time 60 "$API_URL/api/py/health/db") && break
+            echo "Attempt $attempt failed; retrying in 30s"; body=""; sleep 30
+          done
+          echo "$body"
+          # Fail (and email the repo owner) if the database didn't answer, or isn't Postgres.
+          echo "$body" | grep -q '"database":"postgresql"'

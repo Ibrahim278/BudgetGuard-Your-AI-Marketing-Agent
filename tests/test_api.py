@@ -11,6 +11,11 @@ def test_health():
     assert body["ok"] and body["clients"] == 30
 
 
+def test_health_db_touches_the_database():
+    body = client.get("/api/py/health/db").json()
+    assert body["ok"] and body["database"] in ("sqlite", "postgresql")
+
+
 def test_plan_matches_submission_and_passes_eval():
     res = client.post("/api/py/plan", json={"case_id": "case_36"}).json()
     assert res["evaluation"]["verdict"] == "PASS"

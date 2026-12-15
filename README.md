@@ -28,6 +28,7 @@ with Google, GitHub or an email link to save your own.
 - [Trust: how plans are checked](#trust-how-plans-are-checked)
 - [Architecture](#architecture)
 - [How the planner decides](#how-the-planner-decides)
+- [How AI is used: LLMs, not machine learning](#how-ai-is-used-llms-not-machine-learning)
 - [Project structure](#project-structure)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
@@ -255,6 +256,46 @@ flowchart LR
 5. **Held back** is whatever no supported option can absorb, and the plan says what would release it.
 
 More detail: [`code/README.md`](code/README.md).
+
+## How AI is used: LLMs, not machine learning
+
+**Short answer:** BudgetGuard uses a **large language model (Anthropic's Claude)** as an optional layer for language and
+vision tasks. It does **not** use trained machine learning models. No model is trained or fine-tuned on campaign data, and
+there is no scikit-learn, PyTorch or similar dependency. Every budget decision is made by deterministic Python rules and
+statistics, and the product works fully with the LLM switched off (which is how the live site runs).
+
+### Who does what
+
+| Part | Kind of "AI" | What it does |
+| --- | --- | --- |
+| **Planner** ([`code/agent/planner.py`](code/agent/planner.py)) | Rules + statistics, no ML | Picks fundable ads, ranks them and splits the budget. Same input always gives the same plan. |
+| **Cautious ranking** | Statistics, no ML | Ranks ads on a conservative cost per outcome, using a Poisson lower bound on the outcome count (`poisson_lower`), and caps spend on ads with few settled outcomes. Nothing is learned from data. |
+| **Evaluator** ([`code/evaluation/main.py`](code/evaluation/main.py)) | Rules, no ML | Re-checks every plan from the raw data: budget, limits, guardrails, ranking. |
+| **Replay harness** ([`code/evaluation/replay.py`](code/evaluation/replay.py)) | Backtesting, no ML | Plans past weeks and scores them against what settled later. |
+| **Rationale rewrite** ([`code/agent/enrich.py`](code/agent/enrich.py)) | LLM (Claude) | Rewrites the planner's draft explanation into clear prose for the client. |
+| **Creative drafts** | LLM (Claude) | Drafts new ad copy when the plan recommends a creative edit, marked "draft for client review". |
+| **Visual placement check** | LLM with vision (Claude) | Looks at frames of a funded image or video to confirm a required element (for example a logo) is visible. |
+| **Plain-English questions** ([`server/ask.py`](server/ask.py)) | LLM (Claude), rules as fallback | Turns a typed question into a planning request. Without Claude, a rule-based parser does the same job. |
+| **Plan judge** ([`code/evaluation/judge.py`](code/evaluation/judge.py)) | LLM as judge (Claude) | Grades sample plans on how well they answer, stay grounded, and give actionable advice. Advisory only. |
+
+### Guardrails on the LLM
+
+- **Text only.** Claude never changes an allocation, an amount or a metric. It receives a finished plan and returns words.
+- **Numbers lock.** Every number Claude writes must already appear in the evidence ([`code/agent/llm.py`](code/agent/llm.py),
+  `numbers_locked`). Every funded ad must still be named, and the answer to the client's question must survive.
+  If a rewrite fails any check, the deterministic text is kept.
+- **Opt-in and capped.** The batch agent uses Claude only with `--llm auto|on` and an API key. The web API uses it only when
+  `SPENDGUARD_WEB_LLM=on` and a key are set, with a limit of 30 calls an hour per instance (`SPENDGUARD_WEB_LLM_PER_HOUR`).
+- **Cached and traced.** Answers are cached on disk so reruns are free and repeatable, and every call appears in the
+  agent trace with whether it was accepted or rejected.
+
+### Why an LLM and not machine learning
+
+Budget calls here rest on small, changing samples: a handful of markets, a few dozen orders per ad, and results that are
+still settling. A trained model would need far more history than one client has, and its choices would be hard to explain
+or audit. Explicit rules and conservative statistics give the same answer every time, and the evaluator can check each one.
+Language, on the other hand, is where an LLM helps: explaining a plan, reading a free-form question, drafting copy,
+and looking at a creative. So the LLM writes and reads; the rules decide.
 
 ## Project structure
 
